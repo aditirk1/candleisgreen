@@ -180,6 +180,13 @@ def build(workdir: Path, cfg: AppConfig, clock) -> APIRouter:
     def crypto_simulate(body: CryptoOrderBody):
         if body.side not in ("buy", "sell") or body.notional <= 0:
             raise HTTPException(400, "side must be buy or sell and the amount positive")
+        # A retry is answered from the ledger before any market data is requested.
+        try:
+            prior = practice.lookup(body.client_order_id, body.side, body.symbol, body.notional)
+        except (OrderIdReusedError, ValueError) as exc:
+            raise HTTPException(409, str(exc))
+        if prior is not None:
+            return prior | {"label": cr.SIM_LABEL}
         cash, holdings = practice.state()
         try:
             books = crypto_api().latest_orderbooks(sorted({body.symbol, *holdings}))

@@ -72,25 +72,33 @@ class CryptoPractice:
     def _existing(self, cid: str):
         return self.conn.execute("SELECT side, symbol, notional, status, checks, fill, cash_after, holdings_after FROM crypto_practice WHERE client_order_id=?", (cid,)).fetchone()
 
-    def order(self, client_order_id: str, side: str, symbol: str, notional: float, book: dict, now: datetime,
-              mids: dict[str, float]) -> dict:
+    def lookup(self, client_order_id: str, side: str, symbol: str, notional: float) -> Optional[dict]:
+        """The recorded result for this client order ID, or None if it is new. Needs no market data, so a
+        retry gets its first answer even while the data provider is down. A reused ID for a different
+        order raises OrderIdReusedError."""
         if not client_order_id or len(client_order_id) > 64:
             raise ValueError("a client order ID of 1 to 64 characters is required")
+        prior = self._existing(client_order_id)
+        if prior is None:
+            return None
+        if (prior[0], prior[1], round(prior[2], 8)) != (side, symbol, round(notional, 8)):
+            raise OrderIdReusedError(f"client order ID {client_order_id} was already used for a different order")
+        return {"status": prior[3], "checks": json.loads(prior[4]), "fill": json.loads(prior[5]) if prior[5] else None,
+                "cash": prior[6], "holdings": json.loads(prior[7]), "duplicate": True}
+
+    def order(self, client_order_id: str, side: str, symbol: str, notional: float, book: dict, now: datetime,
+              mids: dict[str, float]) -> dict:
+        """`mids` must hold only fresh prices. A holding missing from it is unpriced, and a purchase is then refused."""
         with self._lock:
-            prior = self._existing(client_order_id)
+            prior = self.lookup(client_order_id, side, symbol, notional)
             if prior is not None:
-                if (prior[0], prior[1], round(prior[2], 8)) != (side, symbol, round(notional, 8)):
-                    raise OrderIdReusedError(f"client order ID {client_order_id} was already used for a different order")
-                return {"status": prior[3], "checks": json.loads(prior[4]), "fill": json.loads(prior[5]) if prior[5] else None,
-                        "cash": prior[6], "holdings": json.loads(prior[7]), "duplicate": True}
+                return prior
             for _ in range(3):
                 last = self._last()
                 cash, holdings = self.state()
                 sim = CryptoSimulator(self.cfg, cash=cash, holdings=dict(holdings), volume_30d_usd=self.volume_30d(now))
-                equity = sim.value(mids)
-                if equity is None:
-                    equity = cash
-                status, checks, fill = sim.order(side, symbol, notional, book, now, equity, mids)
+                # No fallback to cash: an account with an unpriced holding has no known value.
+                status, checks, fill = sim.order(side, symbol, notional, book, now, sim.value(mids), mids)
                 fill_json = None if fill is None else json.dumps({k: v for k, v in asdict(fill).items() if k != "time"})
                 try:
                     self.conn.execute(

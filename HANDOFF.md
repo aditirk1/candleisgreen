@@ -19,6 +19,15 @@ Each asset class now records eight levels in `config/capabilities.yaml` (entries
 
 Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA (need your credentials), CME (site did not answer), Kraken (license unconfirmed).
 
+### PR #3 review, second round, 2026-11-28
+
+| Finding | Fix | Regression tests (fail on the old code, pass now) |
+| --- | --- | --- |
+| A retried crypto order fetched a fresh order book before checking its client order ID, so a retry during a data outage returned HTTP 503 instead of the recorded result | `CryptoPractice.lookup` answers from the ledger with no market data. The API route calls it first. An identical retry returns the first result. A reused ID with different parameters is still refused (409) | `test_a_retry_returns_the_recorded_result_while_market_data_is_down` |
+| When a holding had no fresh price the ledger valued the account at cash alone, and exposure counted that holding as zero | No fallback. A purchase is refused when any holding lacks a fresh price or the account value is unknown. Exposure sums only priced holdings and is never used with a missing one. A sale needs only its own fresh book, since it lowers exposure. Rounding residue below 1e-12 is removed from holdings after a sale | `test_a_purchase_fails_closed_when_a_holding_has_no_fresh_price`, `test_unpriced_holdings_are_never_counted_as_zero_exposure`, `test_the_ledger_no_longer_falls_back_to_cash_when_a_holding_is_unpriced`. Guard against over-blocking: `test_a_sale_of_a_priced_holding_still_works_while_another_is_unpriced` |
+
+Executed after these fixes: full suite 417 passed and 8 skipped (live checks). Live checks at 2026-11-28 19:29 UTC: 6 passed, 2 skipped for credentials. Browser checks: 125 passed through `scripts/ci_playwright.sh`. GitHub Actions runs on the push.
+
 ### Where each asset class stands
 
 | Level | Options | Crypto | Forex | Futures |
@@ -41,7 +50,7 @@ Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA 
 - Shared: `markets/store.py` (point-in-time store, separate from stocks), `sources/public_http.py` (read-only, host allowlist), `markets/service.py` (recording jobs), `api/assets.py` (routes), registry and API tests in `tests/test_asset_levels.py` (6).
 - Live checks in `tests/test_live_sources.py`, skipped unless `CANDLE_LIVE=1`. Crypto and CFTC passed on 2026-11-28. Options and OANDA wait for credentials.
 
-`make ci`: 412 passed, 8 skipped (the live checks). Playwright: 125 checks passed, including Focus-mode guards on every asset class view.
+`make ci`: 417 passed, 8 skipped (the live checks). Playwright: 125 checks passed, including Focus-mode guards on every asset class view.
 
 ### Waiting on you
 

@@ -204,3 +204,68 @@ def test_a_writer_working_from_stale_state_is_refused_and_retries(tmp_path):
     out = b.order("b-1", "buy", "BTC/USD", 1000, BOOK, BOOK_NOW, {"BTC/USD": 60005})
     assert out["status"] == "filled" and calls["n"] >= 3
     assert a.state()[0] == pytest.approx(98_000)
+
+
+# Review of PR #3, second round: retries during a data outage, and holdings without a price.
+
+def _fresh_book(now):
+    return {**BOOK, "t": now.isoformat().replace("+00:00", "Z")}
+
+
+def test_a_retry_returns_the_recorded_result_while_market_data_is_down(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from candleisgreen.api.app import create_app
+    from candleisgreen.sources import alpaca_crypto
+    calls = {"n": 0}
+
+    def books(self, symbols):
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise ConnectionError("provider down")
+        return {"BTC/USD": _fresh_book(BOOK_NOW)}
+    monkeypatch.setattr(alpaca_crypto.AlpacaCrypto, "latest_orderbooks", books)
+    api = TestClient(create_app(tmp_path, "http://127.0.0.1:9", CFG, clock=lambda: BOOK_NOW))
+    order = {"client_order_id": "retry-1", "side": "buy", "symbol": "BTC/USD", "notional": 1500}
+    first = api.post("/api/assets/crypto/simulate", json=order)
+    assert first.status_code == 200 and first.json()["status"] == "filled"
+    retry = api.post("/api/assets/crypto/simulate", json=order)
+    assert retry.status_code == 200 and retry.json()["duplicate"] and retry.json()["fill"] == first.json()["fill"]
+    assert calls["n"] == 1                                                        # the retry never asked for market data
+    reused = api.post("/api/assets/crypto/simulate", json={**order, "notional": 2000})
+    assert reused.status_code == 409 and calls["n"] == 1
+    new = api.post("/api/assets/crypto/simulate", json={**order, "client_order_id": "retry-2"})
+    assert new.status_code == 503                                                 # a new order still needs fresh data
+
+
+def test_a_purchase_fails_closed_when_a_holding_has_no_fresh_price():
+    sim = CryptoSimulator(CR, cash=90_000, holdings={"ETH/USD": 2.0})
+    status, checks, _ = sim.order("buy", "BTC/USD", 1000, BOOK, BOOK_NOW, sim.value({"BTC/USD": 60005}), {"BTC/USD": 60005})
+    assert status == "blocked" and "holdings_priced" in names(checks) and sim.cash == 90_000
+    assert any("ETH/USD" in c.reason for c in checks if c.name == "holdings_priced")
+    status, checks, _ = sim.order("buy", "BTC/USD", 1000, BOOK, BOOK_NOW, None, {"BTC/USD": 60005, "ETH/USD": 1660})
+    assert status == "blocked" and "holdings_priced" in names(checks)              # an unknown account value also blocks
+
+
+def test_unpriced_holdings_are_never_counted_as_zero_exposure():
+    # 2.6 ETH at 1,660 is 4,316 USD. A 1,000 USD purchase would take all crypto past 5% of 100,000.
+    sim = CryptoSimulator(CR, cash=95_684, holdings={"ETH/USD": 2.6})
+    mids = {"BTC/USD": 60005, "ETH/USD": 1660}
+    status, checks, _ = sim.order("buy", "BTC/USD", 1000, BOOK, BOOK_NOW, sim.value(mids), mids)
+    assert status == "blocked" and "total" in names(checks) and "holdings_priced" not in names(checks)
+    status, checks, _ = sim.order("buy", "BTC/USD", 1000, BOOK, BOOK_NOW, sim.value({"BTC/USD": 60005}), {"BTC/USD": 60005})
+    assert status == "blocked" and "holdings_priced" in names(checks)              # without the ETH price it cannot pass as zero
+
+
+def test_a_sale_of_a_priced_holding_still_works_while_another_is_unpriced():
+    sim = CryptoSimulator(CR, cash=90_000, holdings={"ETH/USD": 2.0, "BTC/USD": 0.05})
+    status, checks, fill = sim.order("sell", "BTC/USD", 1000, BOOK, BOOK_NOW, sim.value({"BTC/USD": 60005}), {"BTC/USD": 60005})
+    assert status == "filled" and "holdings_priced" not in names(checks)
+
+
+def test_the_ledger_no_longer_falls_back_to_cash_when_a_holding_is_unpriced(tmp_path):
+    from candleisgreen.markets.crypto_ledger import CryptoPractice
+    p = CryptoPractice(tmp_path / "practice.sqlite", CR, 100_000)
+    assert p.order("b-1", "buy", "BTC/USD", 1000, BOOK, BOOK_NOW, {"BTC/USD": 60005})["status"] == "filled"
+    out = p.order("b-2", "buy", "BTC/USD", 500, BOOK, BOOK_NOW, {})                  # BTC held, no fresh BTC price given
+    assert out["status"] == "blocked" and any(c["name"] == "holdings_priced" and not c["passed"] for c in out["checks"])
+    assert p.state()[0] == pytest.approx(99_000)

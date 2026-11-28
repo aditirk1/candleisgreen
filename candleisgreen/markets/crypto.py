@@ -17,6 +17,7 @@ from .options import Check
 from .store import Bar
 
 DAYS_PER_YEAR = 365  # Calendar fact: crypto venues trade every day.
+DUST = 1e-12         # Rounding residue below which a holding counts as closed.
 SIM_LABEL = "Simulated against the order book at that moment. Fees from Alpaca's published schedule. No broker was involved"
 
 
@@ -164,12 +165,23 @@ class CryptoSimulator:
             total += q * mids.get(sym, 0.0)
         return total
 
-    def order(self, side: str, symbol: str, notional: float, book: dict, now: datetime, equity: float,
+    def unpriced(self, mids: dict[str, float]) -> list[str]:
+        return sorted(s for s, q in self.holdings.items() if abs(q) > DUST and s not in mids)
+
+    def order(self, side: str, symbol: str, notional: float, book: dict, now: datetime, equity: Optional[float],
               mids: dict[str, float]) -> tuple[str, list[Check], Optional[CryptoFill]]:
+        """`mids` must hold only fresh prices. `equity` is None when the account cannot be valued.
+        A purchase fails closed when any holding lacks a fresh price: an unpriced holding is never
+        counted as zero. A sale only lowers exposure, so it needs only its own fresh book."""
         quality = book_quality(book, self.cfg)
         held = self.holdings.get(symbol, 0.0) * (quality.mid if quality else 0.0)
-        total = sum(q * mids.get(s, 0.0) for s, q in self.holdings.items())
-        checks = check_order(side, notional, symbol, quality, self.cfg, equity, held, total, now)
+        missing = self.unpriced(mids)
+        total = sum(q * mids[s] for s, q in self.holdings.items() if s in mids)
+        checks = check_order(side, notional, symbol, quality, self.cfg, equity if equity is not None else 0.0, held, total, now)
+        if side == "buy" and (missing or equity is None):
+            checks.append(Check("holdings_priced", False,
+                                f"No fresh price for {', '.join(missing) or 'a holding'}, so the account's value and crypto exposure "
+                                "cannot be measured. Purchases wait until every holding has a fresh price"))
         if side == "buy" and notional > self.cash:
             checks.append(Check("cash", False, f"Order {notional:,.0f} USD, cash {self.cash:,.0f} USD. Crypto cannot be bought on margin"))
         if not all(c.passed for c in checks):
@@ -185,6 +197,8 @@ class CryptoSimulator:
             self.holdings[symbol] = self.holdings.get(symbol, 0.0) + qty * (1 - fee / notional)
         else:
             self.holdings[symbol] = self.holdings.get(symbol, 0.0) - qty
+            if abs(self.holdings[symbol]) <= DUST:
+                del self.holdings[symbol]
             self.cash += notional - fee
         self.volume_30d_usd += notional
         fill = CryptoFill(symbol, side, qty, price, fee, now)

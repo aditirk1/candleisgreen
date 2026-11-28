@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-11-28, **412 passed, 8 skipped, 0 failed** in about 217 seconds on Python 3.13. The 8 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-11-28 19:20 UTC, **417 passed, 8 skipped, 0 failed** in about 256 seconds on Python 3.13. The 8 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 
@@ -14,6 +14,17 @@ uses invented values in a source's documented format and is not evidence the liv
 
 `.venv/bin/python -m pytest`: **412 passed, 8 skipped, 0 failed**.
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
+
+### Second review round, 2026-11-28 19:30 UTC
+
+Full suite **417 passed, 8 skipped, 0 failed**. Evidence line: live 0 passed and 8 skipped, recorded 4, documented shape 10, offline logic 403.
+Live checks rerun at 19:29 UTC: **6 passed, 2 skipped** (same tests as below, same credential skips).
+Browser checks: **125 passed** through `scripts/ci_playwright.sh` after type check and build.
+
+Five new tests in `tests/test_crypto.py` (now 19). Four fail on the code before the fix and pass after it, which was checked by running them against the previous code:
+`test_a_retry_returns_the_recorded_result_while_market_data_is_down` (through the real API route with the data provider forced to fail),
+`test_a_purchase_fails_closed_when_a_holding_has_no_fresh_price`, `test_unpriced_holdings_are_never_counted_as_zero_exposure`,
+`test_the_ledger_no_longer_falls_back_to_cash_when_a_holding_is_unpriced`. The fifth, `test_a_sale_of_a_priced_holding_still_works_while_another_is_unpriced`, passes on both and guards against blocking sales.
 
 ### Live source checks, run 2026-11-28 05:20 UTC
 
@@ -40,7 +51,7 @@ Not run anywhere: any Alpaca options or stock endpoint, any OANDA endpoint, any 
 
 | File | Tests | Evidence |
 | --- | --- | --- |
-| `tests/test_crypto.py` | 14 | 4 documented shape, 10 offline. Covers stale, missing, unreadable and future book times, restart recovery, duplicate and reused client order IDs, two writers, a stale writer refused and retried |
+| `tests/test_crypto.py` | 19 | 4 documented shape, 15 offline. Covers stale, missing, unreadable and future book times, restart recovery, duplicate and reused client order IDs, two writers, a stale writer refused and retried |
 | `tests/test_options.py` | 16 | 3 documented shape, 13 offline. Covers early assignment cash and disclosure, dividend yield in the model, package fills within a net limit, early assignment events, indicative quotes refused by the order builder |
 | `tests/test_futures.py` | 11 | 4 recorded (real CFTC reports for all five products), 7 offline. Covers contract sizes against the CFTC record, row validation, licensed uploads |
 | `tests/test_forex.py` | 7 | 3 documented shape, 4 offline |
