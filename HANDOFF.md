@@ -19,6 +19,26 @@ Each asset class now records eight levels in `config/capabilities.yaml` (entries
 
 Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA (need your credentials), CME (site did not answer), Kraken (license unconfirmed).
 
+### First real stock collection: HTTP 414 fix, 2026-11-28
+
+Aditi's first `jobs catch-up` with real Alpaca keys failed with HTTP 414. `corporate_actions()` put every symbol of the universe into one URL (the old code builds a 54,200-character URL for 6,000 symbols). Daily bars were batched, corporate actions were not.
+
+| Item | Fix | Test |
+| --- | --- | --- |
+| URL length | `symbol_batches()` in `sources/alpaca.py` splits symbols by the real URL-encoded length (new provisional settings `sources.alpaca.max_url_length` 4000 and `page_token_reserve` 512) and by `symbols_per_request`. Used by both daily bars and corporate actions. Each batch is paged to its end. A symbol that cannot fit alone raises instead of being dropped. `HttpTransport` refuses any URL over the limit before sending | `tests/test_stock_collection.py`: 6,000 random symbols including long and dotted ones, three pages per batch, a 300-character page token |
+| Duplicates | Actions are kept once per kind and Alpaca ID, or per identical record when there is no ID, so a merger returned by two batches is stored once | Same file: overlapping mergers and name changes |
+| Weekend and holiday session | `last_collectable_session()` walks back to the latest trading day whose close plus delay has passed. Saturday, Sunday and Monday before the close give Friday. Thanksgiving gives the day before | Nine calendar cases, and `record` run on a Saturday collects Friday |
+| Safe rerun | Already true and now tested: bars and actions ignore repeats, and a session is marked complete only after bars and actions both succeed. A failed run writes a `failed` heartbeat with the error and keeps what it stored | A run that fails on corporate actions, then a rerun that completes it with no duplicate bars |
+| Live check | `test_alpaca_stock_collection_path_end_to_end` runs one real session (asset snapshot, bars and corporate actions for the whole universe), measures every URL, checks the completeness record, and reruns to confirm nothing is added | Needs your keys. Not run in the build environment |
+
+To finish the collection that failed on your computer, pull this branch and run the same command again. `var/live/pit.duckdb` keeps what the failed run stored. Nothing is deleted:
+
+```
+git pull
+.venv/bin/python -m candleisgreen.jobs catch-up --workdir var/live
+CANDLE_LIVE=1 .venv/bin/python -m pytest tests/test_live_sources.py -rA
+```
+
 ### PR #3 review, second round, 2026-11-28
 
 | Finding | Fix | Regression tests (fail on the old code, pass now) |
@@ -50,7 +70,7 @@ Executed after these fixes: full suite 417 passed and 8 skipped (live checks). L
 - Shared: `markets/store.py` (point-in-time store, separate from stocks), `sources/public_http.py` (read-only, host allowlist), `markets/service.py` (recording jobs), `api/assets.py` (routes), registry and API tests in `tests/test_asset_levels.py` (6).
 - Live checks in `tests/test_live_sources.py`, skipped unless `CANDLE_LIVE=1`. Crypto and CFTC passed on 2026-11-28. Options and OANDA wait for credentials.
 
-`make ci`: 417 passed, 8 skipped (the live checks). Playwright: 125 checks passed, including Focus-mode guards on every asset class view.
+`make ci`: 433 passed, 9 skipped (the live checks). Playwright: 125 checks passed, including Focus-mode guards on every asset class view.
 
 ### Waiting on you
 

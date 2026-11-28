@@ -143,6 +143,8 @@ parameters:
   sources.alpaca.bars_feed: {basis: provisional, review: Consolidated history for end-of-day bars. IEX if SIP access changes}
   sources.alpaca.sip_delay_minutes: {basis: external_fact, source: "Alpaca free plan: historical SIP data must end at least 15 minutes in the past, https://docs.alpaca.markets/docs/market-data-faq", as_of: "2026-11-17"}
   sources.alpaca.adjustment: {basis: safeguard, change_policy: Aditi approves. Raw bars plus stored corporate actions keep adjustments reproducible}
+  sources.alpaca.max_url_length: {basis: provisional, review: "Alpaca does not document a URL limit. A 414 appeared on 2026-11-28 with one URL holding every symbol. Revisit if a 414 recurs"}
+  sources.alpaca.page_token_reserve: {basis: provisional, review: Room for a page token in each URL. Revisit if a token near this length is seen}
   sources.alpaca.symbols_per_request: {basis: provisional, review: Batch size for bar requests}
   sources.alpaca.request_timeout_seconds: {basis: provisional, review: Network setting}
   sources.alpaca.max_retries: {basis: provisional, review: Network setting}

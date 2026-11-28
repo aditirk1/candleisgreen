@@ -101,6 +101,49 @@ def test_alpaca_options_contracts_and_indicative_chain():
     assert chain and all(q.feed == "indicative" and not q.executable for q in chain.values())
 
 
+@pytest.mark.skipif(not os.environ.get("APCA_API_KEY_ID"), reason="needs Alpaca paper keys")
+def test_alpaca_stock_collection_path_end_to_end(tmp_path):
+    """The real collection path for one session: asset snapshot (active and inactive), daily bars and
+    corporate actions for the whole universe, then a rerun that must add nothing. Read only. Every
+    request URL is measured. Takes a minute or two: about 12,000 symbols in URL-bounded batches."""
+    from candleisgreen import jobs
+    from candleisgreen.data.instruments import InstrumentMaster
+    from candleisgreen.data.pit_store import PointInTimeStore
+    from candleisgreen.sources import recorder
+    from candleisgreen.sources.alpaca import ACTIONS_PATH, ASSETS_PATH, BARS_PATH, AlpacaData, HttpTransport, build_url
+
+    class Measured(HttpTransport):
+        def __init__(self, cfg):
+            super().__init__(cfg)
+            self.urls = []
+            self.first_asset = None
+
+        def get(self, base_url, path, params):
+            self.urls.append((path, len(build_url(base_url, path, params))))
+            out = super().get(base_url, path, params)
+            if path == ASSETS_PATH and self.first_asset is None and out:
+                self.first_asset = out[0]
+            return out
+
+    t = Measured(CFG.sources.alpaca)
+    data = AlpacaData(t, CFG.sources.alpaca, CFG.sources.recorder.close_time_local)
+    day = jobs.last_collectable_session(NOW, CFG)
+    store = PointInTimeStore(tmp_path / "pit.duckdb")
+    master = InstrumentMaster(store.connection)
+    try:
+        first = recorder.record_session(day, data, store, master, NOW, CFG)
+        assert {"id", "symbol", "exchange", "status", "tradable", "name"} <= set(t.first_asset)
+        assert max(n for _, n in t.urls) <= CFG.sources.alpaca.max_url_length
+        assert sum(1 for p, _ in t.urls if p == ACTIONS_PATH) > 1 and sum(1 for p, _ in t.urls if p == BARS_PATH) > 1
+        rec = master.completeness(day)
+        assert rec and rec[0]["session_open"] and rec[0]["bars_received"] > 1000, rec
+        assert first.observations_added > 0
+        again = recorder.record_session(day, data, store, master, NOW, CFG)
+        assert again.observations_added == 0 and again.actions_added == 0
+    finally:
+        store.close()
+
+
 @pytest.mark.skipif(not os.environ.get("OANDA_PRACTICE_TOKEN"), reason="needs an OANDA practice token")
 def test_oanda_practice_candles_and_prices():
     from candleisgreen.sources.oanda import OandaPractice, to_bars, transport_from_env

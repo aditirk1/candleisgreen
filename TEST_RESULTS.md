@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-11-28 19:20 UTC, **417 passed, 8 skipped, 0 failed** in about 256 seconds on Python 3.13. The 8 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-11-28, **433 passed, 9 skipped, 0 failed** in about 238 seconds on Python 3.13. The 9 skipped are live source checks. The 8 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 
@@ -14,6 +14,16 @@ uses invented values in a source's documented format and is not evidence the liv
 
 `.venv/bin/python -m pytest`: **412 passed, 8 skipped, 0 failed**.
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
+
+### Stock collection fix (HTTP 414), 2026-11-28
+
+Full suite **433 passed, 9 skipped, 0 failed**. Evidence line: live 0 passed and 9 skipped, recorded 4, documented shape 13, offline logic 416.
+
+`tests/test_stock_collection.py`, 16 tests, all passing. Against the code before the fix the file cannot import (the batching function did not exist). A direct run of the old code showed the faults: one corporate-actions request with a 54,200-character URL for 6,000 symbols, and Saturday and Sunday returned as the session to collect.
+
+Live checks in the build environment (no Alpaca or OANDA credentials): 6 passed, 3 skipped. The new `test_alpaca_stock_collection_path_end_to_end` was not run here.
+
+Reported by Aditi from her own computer on 2026-11-28, before this fix: `tests/test_live_sources.py` gave 7 passed and 1 skipped (OANDA). With her Alpaca keys this includes `test_alpaca_options_contracts_and_indicative_chain`, the first check of the options adapter against the live API. Only the end of that output was shared.
 
 ### Second review round, 2026-11-28 19:30 UTC
 

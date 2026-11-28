@@ -55,11 +55,16 @@ def heartbeat_stale(workdir: Path, now: datetime, max_age_hours: float) -> bool:
 
 
 def last_collectable_session(now: datetime, cfg: AppConfig) -> date:
-    """Most recent date whose close plus the free-plan delay has passed."""
+    """Most recent trading session whose close plus the free-plan delay has passed. Weekends and
+    market holidays are skipped, so Saturday, Sunday and Monday before the close all give Friday."""
     tz = cfg.time.market_timezone
     day = ensure_utc(now).astimezone(ZoneInfo(tz)).date()
-    ready = local_to_utc(day, cfg.sources.recorder.close_time_local, tz) + timedelta(minutes=cfg.sources.alpaca.sip_delay_minutes)
-    return day if ensure_utc(now) >= ready else day - timedelta(days=1)
+    for _ in range(15):
+        ready = local_to_utc(day, cfg.sources.recorder.close_time_local, tz) + timedelta(minutes=cfg.sources.alpaca.sip_delay_minutes)
+        if is_trading_day(day) and ensure_utc(now) >= ready:
+            return day
+        day -= timedelta(days=1)
+    raise RuntimeError("no trading session found in the last 15 days. Check the holiday list")
 
 
 def catch_up(data: AlpacaData, store: PointInTimeStore, master: InstrumentMaster, now: datetime, cfg: AppConfig,

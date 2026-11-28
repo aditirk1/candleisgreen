@@ -232,6 +232,8 @@ class AlpacaSourceConfig(_Section):
     sip_delay_minutes: int = Field(ge=0)
     adjustment: Literal["raw"]
     symbols_per_request: int = Field(gt=0)
+    max_url_length: int = Field(gt=200)
+    page_token_reserve: int = Field(ge=0)
     request_timeout_seconds: float = Field(gt=0)
     max_retries: int = Field(ge=0)
 

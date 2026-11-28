@@ -180,6 +180,10 @@ sources:
     # Unadjusted bars. Corporate actions are stored separately.
     adjustment: raw
     symbols_per_request: 200
+    # Longest request URL sent, in characters, with room kept for a page token. Many servers refuse
+    # URLs over 8 KB with HTTP 414. Symbol lists are split so no request goes over this.
+    max_url_length: 4000
+    page_token_reserve: 512
     request_timeout_seconds: 30
     max_retries: 3
   recorder:
