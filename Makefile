@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 
-.PHONY: setup ci test phase0
+.PHONY: setup ci test phase0 live
 
 setup:
 	python3 -m venv .venv
@@ -36,3 +36,7 @@ demo: demo-data ui
 
 screens:
 	node ui/scripts/screens.mjs http://127.0.0.1:8000 var/screens
+
+# Real data: risk service, API and a data-only scheduler on var/live. Ctrl+C stops all three.
+live:
+	scripts/live.sh

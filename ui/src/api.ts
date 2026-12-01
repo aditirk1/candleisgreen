@@ -19,6 +19,7 @@ export async function post(path: string, body?: unknown): Promise<Response> {
 
 export type Status = {
   mode: string; venue: string; now: string;
+  data_dir?: { path: string; kind: string };
   feed: { status: string; last_run: string | null; job: string | null; reason?: string; expected_session?: string; last_recorded?: string | null };
   risk_service: { status: string; kill_switch: boolean | null }; api: string;
 };

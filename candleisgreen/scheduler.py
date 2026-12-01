@@ -224,22 +224,49 @@ def run_week(start: date, workdir: Path, cfg: Optional[AppConfig] = None, fake: 
     return report
 
 
-def serve(workdir: Path, fake: bool) -> None:  # pragma: no cover - long-running process
+def describe(r: dict) -> str:
+    """One line per job result: ok, not available with the reason, or failed with the error."""
+    d = r.get("detail") or {}
+    if not r["ok"]:
+        return "failed: " + r["error"]
+    if isinstance(d, dict) and d.get("status") == "NOT AVAILABLE":
+        return "not available: " + str(d.get("reason"))
+    return "ok"
+
+
+ORDER_SLOTS = ("us_preopen", "us_execution", "us_expiry", "us_decision")
+
+
+def scheduled_slots(cfg: AppConfig, data_only: bool) -> list[tuple[str, int, int, Optional[str], int]]:
+    """(slot, hour, minute, time zone or None for UTC, misfire grace seconds). Data-only leaves out every
+    slot that decides, sends or cancels an order."""
+    out = []
+    for slot, hhmm in cfg.markets.sessions_utc.items():
+        h, m = (int(x) for x in hhmm.split(":"))
+        out.append((slot, h, m, None, 3600))
+    if not data_only:
+        for slot, hhmm, grace in (("us_preopen", cfg.time.preopen_check_local, 1200),
+                                  ("us_execution", cfg.time.execution_window_start_local, 1200),
+                                  ("us_expiry", cfg.time.execution_window_end_local, 3600),
+                                  ("us_decision", cfg.time.decision_time_local, 3600)):
+            h, m = (int(x) for x in hhmm.split(":"))
+            out.append((slot, h, m, cfg.time.market_timezone, grace))
+    return out
+
+
+def serve(workdir: Path, fake: bool, data_only: bool = False, refresh_now: bool = False) -> None:  # pragma: no cover - long-running process
     from apscheduler.schedulers.blocking import BlockingScheduler
 
     cfg = load_config()
+    if refresh_now:
+        for r in refresh(workdir, cfg, fake=fake):
+            print(f"{r['job']:<15} {describe(r)}", flush=True)
     sched = BlockingScheduler(timezone="UTC")
-    for slot, hhmm in cfg.markets.sessions_utc.items():
-        h, m = (int(x) for x in hhmm.split(":"))
+    for slot, h, m, tz, grace in scheduled_slots(cfg, data_only):
         sched.add_job(lambda s=slot: run_slot(s, datetime.now(UTC), workdir, cfg, fake), "cron", hour=h, minute=m,
-                      id=slot, coalesce=True, misfire_grace_time=3600)
-    for slot, hhmm, grace in (("us_preopen", cfg.time.preopen_check_local, 1200),
-                              ("us_execution", cfg.time.execution_window_start_local, 1200),
-                              ("us_expiry", cfg.time.execution_window_end_local, 3600),
-                              ("us_decision", cfg.time.decision_time_local, 3600)):
-        h, m = (int(x) for x in hhmm.split(":"))
-        sched.add_job(lambda s=slot: run_slot(s, datetime.now(UTC), workdir, cfg, fake), "cron", hour=h, minute=m,
-                      timezone=cfg.time.market_timezone, id=slot, coalesce=True, misfire_grace_time=grace)
+                      timezone=tz or "UTC", id=slot, coalesce=True, misfire_grace_time=grace)
+    print(f"Scheduler running for {workdir}{', data jobs only' if data_only else ''}. Slots: "
+          + ", ".join(f"{s} {h:02d}:{m:02d} {tz or 'UTC'}" for s, h, m, tz, _ in scheduled_slots(cfg, data_only)), flush=True)
     sched.start()
 
 
@@ -251,14 +278,14 @@ if __name__ == "__main__":  # pragma: no cover
     parser.add_argument("--fake", action="store_true")
     parser.add_argument("--start", default=None)
     parser.add_argument("--jobs", default=None, help=f"refresh only these, comma separated: {', '.join(DATA_JOBS)}")
+    parser.add_argument("--data-only", action="store_true", help="serve: schedule data jobs only, never order jobs")
+    parser.add_argument("--refresh-now", action="store_true", help="serve: run the data jobs once at start")
     args = parser.parse_args()
     if args.command == "refresh":
         for r in refresh(Path(args.workdir), names=args.jobs.split(",") if args.jobs else None, fake=args.fake):
-            d = r.get("detail") or {}
-            state = "failed: " + r["error"] if not r["ok"] else ("not available: " + str(d.get("reason")) if isinstance(d, dict) and d.get("status") == "NOT AVAILABLE" else "ok")
-            print(f"{r['job']:<15} {state}")
+            print(f"{r['job']:<15} {describe(r)}")
     elif args.command == "serve":
-        serve(Path(args.workdir), args.fake)
+        serve(Path(args.workdir), args.fake, data_only=args.data_only, refresh_now=args.refresh_now)
     else:
         rep = run_week(date.fromisoformat(args.start) if args.start else date.today(), Path(args.workdir), fake=args.fake)
         print(json.dumps({"ok": rep.ok, "runs": len(rep.runs), "failures": rep.failures}, default=str, indent=2))

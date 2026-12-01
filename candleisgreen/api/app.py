@@ -141,6 +141,14 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             r["weight"] = (r["market_value"] / equity) if r["market_value"] is not None and equity else None
         return {"cash": cash, "invested": value, "equity": equity, "positions": rows}
 
+    def data_dir_label():
+        """Which data directory this API serves, so demo and live are never confused."""
+        try:
+            shown = str(workdir.resolve().relative_to(Path.cwd().resolve()))
+        except ValueError:
+            shown = str(workdir)
+        return {"path": shown, "kind": "demo" if workdir.name == "demo" else ("live" if workdir.name == "live" else "other")}
+
     def feed_now(now):
         from ..jobs import feed_status
         got = with_store(lambda store, master: ("read", master.last_complete_session()))
@@ -177,6 +185,7 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
         now = clock()
         return {
             "mode": cfg.execution.mode, "venue": venue, "now": now.isoformat(),
+            "data_dir": data_dir_label(),
             "feed": feed_now(now),
             "risk_service": risk_state(), "api": "OK",
         }

@@ -69,3 +69,37 @@ def test_the_global_schedule_shows_catch_up_runs_and_reasons(tmp_path):
     assert rows["global_factors"]["status"] == "not_available" and "JKP" in rows["global_factors"]["detail"]
     feed = api.get("/api/status").json()["feed"]
     assert feed["status"] == "OK" and feed["last_recorded"] == "2026-11-20"
+
+
+def test_the_live_scheduler_never_schedules_an_order_job():
+    data_only = [s[0] for s in scheduler.scheduled_slots(CFG, data_only=True)]
+    assert data_only == list(CFG.markets.sessions_utc) and not set(data_only) & set(scheduler.ORDER_SLOTS)
+    assert set(scheduler.ORDER_SLOTS) <= {s[0] for s in scheduler.scheduled_slots(CFG, data_only=False)}
+    for slot in data_only:
+        assert {name for name, _ in scheduler.JOBS[slot]} <= {"fx", "macro", "global_factors", "record", "review", "clusters", "trials", "ownership"}
+
+
+def test_make_live_starts_the_data_only_scheduler_on_var_live():
+    import subprocess
+    from tests.phase1_env import ROOT
+    script = (ROOT / "scripts" / "live.sh").read_text()
+    assert subprocess.run(["bash", "-n", str(ROOT / "scripts" / "live.sh")]).returncode == 0
+    assert "--data-only" in script and 'WORK="${WORK:-var/live}"' in script and "--mode manual_simulation" in script
+    assert "live:\n\tscripts/live.sh" in (ROOT / "Makefile").read_text()
+
+
+def test_status_names_the_data_directory(tmp_path):
+    from fastapi.testclient import TestClient
+    from candleisgreen.api.app import create_app
+    for name, kind in (("live", "live"), ("demo", "demo"), ("other", "other")):
+        wd = tmp_path / name
+        wd.mkdir()
+        api = TestClient(create_app(wd, "http://127.0.0.1:9", CFG, clock=lambda: datetime(2026, 11, 20, 22, tzinfo=UTC)))
+        got = api.get("/api/status").json()["data_dir"]
+        assert got["kind"] == kind and got["path"].endswith(name)
+
+
+def test_job_results_are_described_honestly():
+    assert scheduler.describe({"ok": True, "detail": {"status": "NOT AVAILABLE", "reason": "set FRED_API_KEY"}}) == "not available: set FRED_API_KEY"
+    assert scheduler.describe({"ok": False, "error": "HTTPError: 414"}) == "failed: HTTPError: 414"
+    assert scheduler.describe({"ok": True, "detail": {"series": 4}}) == "ok"

@@ -122,6 +122,8 @@ export function App() {
                 <span className="badge venue" title="No live trading exists in this system">{status?.venue ?? "SIMULATION"}</span>
                 <span className="muted small hide-narrow">{status ? MODE_LABELS[status.mode] ?? status.mode : ""}</span>
                 <span className="muted small hide-narrow">{timeET(status?.now)}</span>
+                {status?.data_dir && <span className={`chip ${status.data_dir.kind === "demo" ? "warn" : ""}`} title={`Data directory ${status.data_dir.path}`}>
+                  {status.data_dir.kind === "demo" ? "Demo data" : status.data_dir.kind === "live" ? "Live data" : "Data"}: {status.data_dir.path}</span>}
                 {problems.length > 0 && <span className="chip warn" title={health} aria-label="System status">▲ {problems.join(", ")}</span>}
                 <form className="cmd" onSubmit={runCommand}>
                   <input aria-label="Command" className="field" placeholder="Search a ticker or type a command" value={cmd} onChange={(e) => setCmd(e.target.value)} />
