@@ -190,6 +190,12 @@ sources:
     run_time_local: "16:20"
     close_time_local: "16:00"
     heartbeat_max_age_hours: 26
+    # Missing daily bars. A missing symbol is explained when its exchange is outside the consolidated
+    # feed, it was not tradable, it is a new listing, or it had no bar in this many earlier sessions.
+    coverage_lookback_sessions: 10
+    # Unexplained missing symbols are re-requested at most this many times, for this many recent sessions.
+    repair_max_attempts: 3
+    repair_window_sessions: 10
   sec:
     data_base_url: https://data.sec.gov
     tickers_url: https://www.sec.gov/files/company_tickers.json

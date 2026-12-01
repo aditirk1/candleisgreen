@@ -9,6 +9,8 @@ cloud run is missing. No artificial load is generated to avoid Oracle's idle rul
     python -m candleisgreen.jobs fallback --workdir var/live [--fake]
     python -m candleisgreen.jobs heartbeat --workdir var/live
     python -m candleisgreen.jobs fix-early-closes --workdir var/live
+    python -m candleisgreen.jobs coverage --workdir var/live   # why symbols have no bar, per session
+    python -m candleisgreen.jobs repair --workdir var/live     # re-request unexplained gaps now
 """
 from __future__ import annotations
 
@@ -134,7 +136,15 @@ def run(job: str, workdir: Path, fake: bool, now: Optional[datetime] = None, cfg
         if job == "fix-early-closes":
             write_heartbeat(workdir / "heartbeats" / "corrections", job, "ok", now, {"corrected": corrected})
             return {"ran": True, "corrected": corrected}
+        from .data import coverage
+        if job == "coverage":
+            return {"ran": True, "sessions": [c.__dict__ | {"session_date": c.session_date.isoformat()}
+                                              for c in coverage.report(store, master, cfg)]}
         data = _data(cfg, fake, now)
+        if job == "repair":
+            repaired = coverage.repair(data, store, master, cfg, now)
+            write_heartbeat(workdir / "heartbeats" / "repair", job, "ok", now, {"repaired": repaired})
+            return {"ran": True, "repaired": repaired}
         if job == "record":
             day = last_collectable_session(now, cfg)
             res = recorder.record_session(day, data, store, master, now, cfg)
@@ -144,6 +154,12 @@ def run(job: str, workdir: Path, fake: bool, now: Optional[datetime] = None, cfg
             detail = {"sessions": [d.isoformat() for d in days], "corrected": corrected}
         else:
             raise ValueError(f"unknown job {job}")
+        # Bounded repair of recent sessions with unexplained gaps. A failure here is reported, and the
+        # sessions stay marked incomplete in the coverage report. It never undoes what was recorded.
+        try:
+            detail["repaired"] = coverage.repair(data, store, master, cfg, now)
+        except Exception as exc:  # noqa: BLE001
+            detail["repair_error"] = f"{type(exc).__name__}: {exc}"
         write_heartbeat(workdir, job, "ok", now, detail)
         return {"ran": True, **detail}
     except Exception as exc:
@@ -155,7 +171,7 @@ def run(job: str, workdir: Path, fake: bool, now: Optional[datetime] = None, cfg
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="CandleIsGreen scheduled jobs. Paper only.")
-    parser.add_argument("job", choices=["record", "catch-up", "fallback", "heartbeat", "fix-early-closes"])
+    parser.add_argument("job", choices=["record", "catch-up", "fallback", "heartbeat", "fix-early-closes", "coverage", "repair"])
     parser.add_argument("--workdir", default="var/live")
     parser.add_argument("--fake", action="store_true", help="use the offline synthetic market")
     args = parser.parse_args(argv)

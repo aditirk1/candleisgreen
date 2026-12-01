@@ -148,6 +148,9 @@ parameters:
   sources.alpaca.symbols_per_request: {basis: provisional, review: Batch size for bar requests}
   sources.alpaca.request_timeout_seconds: {basis: provisional, review: Network setting}
   sources.alpaca.max_retries: {basis: provisional, review: Network setting}
+  sources.recorder.coverage_lookback_sessions: {basis: provisional, review: Revisit with measured gaps between trades for thinly traded listings}
+  sources.recorder.repair_max_attempts: {basis: provisional, review: Revisit with how often a second request finds a bar the first missed}
+  sources.recorder.repair_window_sessions: {basis: provisional, review: Revisit with how late missing bars appear at the source}
   sources.recorder.run_time_local: {basis: provisional, review: After the close plus the SIP delay and before the 16:30 decision}
   sources.recorder.close_time_local: {basis: external_fact, source: "Regular US equity session close. Early closes end sooner, so this is conservative for first_usable_at", as_of: "2026-11-24"}
   sources.recorder.heartbeat_max_age_hours: {basis: provisional, review: Age after which the local fallback runs the job}

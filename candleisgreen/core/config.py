@@ -242,6 +242,9 @@ class RecorderConfig(_Section):
     run_time_local: str
     close_time_local: str
     heartbeat_max_age_hours: float = Field(gt=0)
+    coverage_lookback_sessions: int = Field(gt=0)
+    repair_max_attempts: int = Field(ge=0)
+    repair_window_sessions: int = Field(gt=0)
 
 
 class SecSourceConfig(_Section):

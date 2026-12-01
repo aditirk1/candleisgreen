@@ -41,7 +41,9 @@ def _bar_date(bar: dict) -> date:
 
 
 def bars_to_observations(symbol: str, instrument_id: str, exchange: str, bars: list[dict], now: datetime,
-                         mode: CollectionMode, cfg: AppConfig, synthetic: bool = False) -> list[Observation]:
+                         mode: CollectionMode, cfg: AppConfig, synthetic: bool = False,
+                         usable_not_before: datetime | None = None) -> list[Observation]:
+    """`usable_not_before` delays when a bar counts as known, for bars found late by a repair."""
     delay = timedelta(minutes=cfg.sources.alpaca.sip_delay_minutes)
     out = []
     for bar in bars:
@@ -49,6 +51,8 @@ def bars_to_observations(symbol: str, instrument_id: str, exchange: str, bars: l
         close = session_close_utc(day, close_local(day, cfg.sources.recorder.close_time_local))
         available = close + delay
         usable = max(available, ensure_utc(now)) if mode is CollectionMode.LIVE else available
+        if usable_not_before is not None:
+            usable = max(usable, ensure_utc(usable_not_before))
         for key, field in BAR_FIELDS.items():
             if key not in bar:
                 continue

@@ -146,6 +146,32 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
         got = with_store(lambda store, master: ("read", master.last_complete_session()))
         return feed_status(workdir, now, cfg, got[1] if got else None, known=got is not None)
 
+    def coverage_rows(sessions: int = 10):
+        from ..data import coverage as cov
+        return with_store(lambda store, master: cov.report(store, master, cfg, sessions))
+
+    def coverage_health():
+        rows = coverage_rows(5)
+        if rows is None:
+            return {"part": "Price coverage", "status": "NOT AVAILABLE", "detail": "price database busy"}
+        if not rows:
+            return {"part": "Price coverage", "status": "NOT RUN", "detail": "no session recorded"}
+        bad = [r for r in rows if r.state == "incomplete"]
+        last = rows[-1]
+        detail = f"{last.session_date}: {last.received} of {last.expected} symbols have a bar, {last.missing} explained or pending"
+        return {"part": "Price coverage", "status": "INCOMPLETE" if bad else "OK",
+                "detail": (f"{len(bad)} recent sessions have unexplained gaps waiting for a repair. " if bad else "") + detail}
+
+    @app.get("/api/coverage")
+    def coverage_view(sessions: int = 10):
+        rows = coverage_rows(sessions)
+        if rows is None:
+            return {"status": "NOT AVAILABLE", "reason": "price database busy", "sessions": []}
+        return {"status": "OK", "sessions": [r.__dict__ | {"session_date": r.session_date.isoformat(), "unexplained": r.unexplained[:50]} for r in rows],
+                "policy": "Missing bars are explained in order: outside the consolidated feed, not tradable, new listing, no trading "
+                          f"in the last {cfg.sources.recorder.coverage_lookback_sessions} sessions. Others are re-requested up to "
+                          f"{cfg.sources.recorder.repair_max_attempts} times"}
+
     @app.get("/api/status")
     def status():
         now = clock()
@@ -246,6 +272,7 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
         health = [
             {"part": "Risk service", "status": rs.get("status"), "detail": "kill switch on" if rs.get("kill_switch") else "kill switch off"},
             {"part": "Price data job", "status": st["feed"]["status"], "detail": st["feed"]["reason"]},
+            coverage_health(),
             {"part": "Reconciliation", "status": {True: "OK", False: "MISMATCH", None: "NOT RUN"}[journal.last_reconciliation()], "detail": "broker against journal"},
             {"part": "Workstation API", "status": "OK", "detail": f"config {cfg.config_version}"},
         ]
