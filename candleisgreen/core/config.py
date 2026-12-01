@@ -249,6 +249,7 @@ class RecorderConfig(_Section):
 
 class SecSourceConfig(_Section):
     managers_13f: tuple[str, ...] = ()
+    max_issuers_per_run: int = Field(gt=0)
     data_base_url: str
     tickers_url: str
     archives_base_url: str

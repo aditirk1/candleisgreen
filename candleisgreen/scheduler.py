@@ -62,6 +62,24 @@ def _ownership(now, workdir, cfg, fake):
     return {"ran": True, "issuers": len(ciks), "insider_transactions_added": insiders, "managers": len(managers)}
 
 
+def _sec_fundamentals(now, workdir, cfg, fake):
+    """Company financials from SEC XBRL for recorded US-listed issuers, a bounded number per run."""
+    if fake:
+        return {"ran": False, "status": "NOT AVAILABLE", "reason": "the synthetic market has no SEC issuers"}
+    from .data.instruments import InstrumentMaster
+    from .data.pit_store import PointInTimeStore
+    from .sources import sec
+    try:
+        client = sec.SecClient(sec.HttpSecTransport(cfg.sources.sec), cfg.sources.sec)
+    except sec.MissingUserAgentError as exc:
+        return {"ran": False, "status": "NOT AVAILABLE", "reason": str(exc)}
+    store = PointInTimeStore(workdir / "pit.duckdb")
+    try:
+        return sec.ingest_universe(client, store, InstrumentMaster(store.connection), now, cfg)
+    finally:
+        store.close()
+
+
 def _trials(now, workdir, cfg, fake):
     from .global_research import refresh_trials
 
@@ -137,7 +155,8 @@ JOBS: dict[str, list[tuple[str, Job]]] = {
     "asia_pacific": [("global_factors", _global_factors)],
     "europe": [("fx", _fx), ("macro", _macro)],
     "us": [("record", _record)],
-    "overnight_review": [("review", _review), ("clusters", _clusters), ("trials", _trials), ("ownership", _ownership)],
+    "overnight_review": [("review", _review), ("clusters", _clusters), ("trials", _trials), ("ownership", _ownership),
+                         ("sec_fundamentals", _sec_fundamentals)],
 }
 
 
@@ -196,7 +215,7 @@ def run_slot_jobs(jobs_: list, slot: str, now: datetime, workdir: Path, cfg: App
 
 # Jobs that only read sources and write data. None of them decides, sends or cancels an order.
 DATA_JOBS: dict[str, Job] = {"fx": _fx, "macro": _macro, "global_factors": _global_factors, "record": _record,
-                             "trials": _trials, "ownership": _ownership}
+                             "trials": _trials, "ownership": _ownership, "sec_fundamentals": _sec_fundamentals}
 
 
 def refresh(workdir: Path, cfg: Optional[AppConfig] = None, names: Optional[list[str]] = None, fake: bool = False,

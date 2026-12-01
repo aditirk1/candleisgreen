@@ -144,6 +144,42 @@ def test_alpaca_stock_collection_path_end_to_end(tmp_path):
         store.close()
 
 
+@pytest.mark.skipif(not os.environ.get("SEC_USER_AGENT"), reason="needs SEC_USER_AGENT, a name and contact email as SEC requires")
+def test_sec_fundamentals_ingest_and_pass_publication_time_validation(tmp_path):
+    """Real EDGAR company facts for three issuers, each fact checked against its filing's acceptance time."""
+    from candleisgreen.data.instruments import InstrumentMaster
+    from candleisgreen.data.pit_store import PointInTimeStore
+    from candleisgreen.data.validation import validate_sec
+    from candleisgreen.sources import sec
+    store = PointInTimeStore(tmp_path / "pit.duckdb")
+    master = InstrumentMaster(store.connection)
+    master.apply_snapshot([{"id": f"a-{t}", "symbol": t, "exchange": "NASDAQ", "status": "active", "tradable": True, "name": t}
+                           for t in ("AAPL", "MSFT", "NVDA")], NOW)
+    client = sec.SecClient(sec.HttpSecTransport(CFG.sources.sec), CFG.sources.sec)
+    try:
+        out = sec.ingest_universe(client, store, master, NOW, CFG)
+        assert out["fetched"] == 3 and out["failed"] == [] and out["observations_added"] > 100, out
+        assert out["validation_problems"] == 0, out["examples"]
+        filings = {sec.cik10(c): sec.filing_index(client.submissions(c)) for c in ("320193", "789019", "1045810")}
+        assert validate_sec(store, filings) == []
+    finally:
+        store.close()
+
+
+@pytest.mark.skipif(not os.environ.get("FRED_API_KEY"), reason="needs a free FRED API key in FRED_API_KEY")
+def test_fred_vintages_ingest_and_pass_publication_time_validation(tmp_path):
+    from candleisgreen.data.pit_store import PointInTimeStore
+    from candleisgreen.data.validation import validate_macro
+    from candleisgreen.sources import macro
+    store = PointInTimeStore(tmp_path / "pit.duckdb")
+    try:
+        counts = macro.refresh(store, macro.HttpFredTransport(CFG.sources.fred), CFG.sources.fred, NOW)
+        assert all(n > 0 for n in counts.values()), counts
+        assert validate_macro(store) == []
+    finally:
+        store.close()
+
+
 @pytest.mark.skipif(not os.environ.get("OANDA_PRACTICE_TOKEN"), reason="needs an OANDA practice token")
 def test_oanda_practice_candles_and_prices():
     from candleisgreen.sources.oanda import OandaPractice, to_bars, transport_from_env

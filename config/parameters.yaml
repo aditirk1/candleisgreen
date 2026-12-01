@@ -164,6 +164,7 @@ parameters:
   sizing.max_short_names: {basis: provisional, review: "Starting cap on short candidates. Revisit with measured borrow availability and short-side results"}
   sizing.min_trade_value_usd: {basis: provisional, review: Skips trades too small to matter}
 
+  sources.sec.max_issuers_per_run: {basis: provisional, review: "Two requests per issuer at the 10 per second fair-access limit. Revisit with the size of the recorded universe"}
   sources.sec.data_base_url: {basis: external_fact, source: "SEC EDGAR APIs, https://www.sec.gov/search-filings/edgar-application-programming-interfaces", as_of: "2026-11-24"}
   sources.sec.tickers_url: {basis: external_fact, source: SEC company ticker file, as_of: "2026-11-24"}
   sources.sec.archives_base_url: {basis: external_fact, source: SEC EDGAR archive paths, as_of: "2026-11-24"}

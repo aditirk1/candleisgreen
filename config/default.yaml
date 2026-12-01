@@ -209,6 +209,8 @@ sources:
     filed_date_fallback_time_local: "17:30"
     # Investment managers whose 13F holdings are collected, by CIK. Empty by default. Research only.
     managers_13f: []
+    # Company financials: issuers refreshed per run, those never fetched first, then the oldest.
+    max_issuers_per_run: 100
     concepts:
       - us-gaap:EarningsPerShareDiluted
       - us-gaap:EarningsPerShareBasic
