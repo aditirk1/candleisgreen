@@ -17,6 +17,7 @@ from ..core.schemas import CollectionMode, Observation
 from ..core.timeutil import ensure_utc
 from ..data.instruments import CompletenessRecord, InstrumentMaster
 from ..data.pit_store import PointInTimeStore
+from ..calendars import close_local
 from .alpaca import MARKET_TZ, AlpacaData, session_close_utc
 
 BAR_FIELDS = {"o": "open", "h": "high", "l": "low", "c": "close", "v": "volume", "vw": "vwap", "n": "trade_count"}
@@ -45,7 +46,7 @@ def bars_to_observations(symbol: str, instrument_id: str, exchange: str, bars: l
     out = []
     for bar in bars:
         day = _bar_date(bar)
-        close = session_close_utc(day, cfg.sources.recorder.close_time_local)
+        close = session_close_utc(day, close_local(day, cfg.sources.recorder.close_time_local))
         available = close + delay
         usable = max(available, ensure_utc(now)) if mode is CollectionMode.LIVE else available
         for key, field in BAR_FIELDS.items():

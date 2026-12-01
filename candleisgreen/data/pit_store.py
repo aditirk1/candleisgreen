@@ -60,6 +60,16 @@ CREATE TABLE IF NOT EXISTS observations (
 """
 
 
+# A recording error is corrected by a new row and a supersede record. The wrong row stays in the
+# table for audit and every read skips it. Vendor revisions do not use this: they are new vintages.
+_SUPERSEDED_DDL = """
+CREATE TABLE IF NOT EXISTS superseded (
+    observation_id VARCHAR PRIMARY KEY, replaced_by VARCHAR NOT NULL, reason VARCHAR NOT NULL, recorded_at BIGINT NOT NULL
+)
+"""
+_LIVE = "observation_id NOT IN (SELECT observation_id FROM superseded)"
+
+
 def assert_no_lookahead(observations: Iterable[Observation], decision_time: datetime) -> None:
     cutoff = ensure_utc(decision_time)
     late = [o for o in observations if o.first_usable_at >= cutoff]
@@ -113,7 +123,7 @@ class AsOfView:
                 SELECT *, row_number() OVER (PARTITION BY instrument_id, vendor, field, event_time
                                              ORDER BY vintage DESC) AS rn
                 FROM observations
-                WHERE instrument_id = ? AND field = ? AND first_usable_at < ?
+                WHERE instrument_id = ? AND field = ? AND first_usable_at < ? AND {_LIVE}
             ) WHERE rn = 1 ORDER BY event_time
             """,
             [instrument_id, field, to_micros(self.decision_time)],
@@ -126,12 +136,12 @@ class AsOfView:
         """Every instrument's latest usable value per event time in [start, end], in one query.
         The same availability rule as `series`: only rows usable strictly before the view time."""
         rows = self._store._conn.execute(
-            """
+            f"""
             SELECT instrument_id, event_time, value, first_usable_at FROM (
                 SELECT *, row_number() OVER (PARTITION BY instrument_id, vendor, field, event_time
                                              ORDER BY vintage DESC) AS rn
                 FROM observations
-                WHERE field = ? AND first_usable_at < ? AND event_time >= ? AND event_time <= ?
+                WHERE field = ? AND first_usable_at < ? AND event_time >= ? AND event_time <= ? AND {_LIVE}
             ) WHERE rn = 1 AND value IS NOT NULL ORDER BY instrument_id, event_time
             """,
             [field, to_micros(self.decision_time), to_micros(ensure_utc(start)), to_micros(ensure_utc(end))],
@@ -149,6 +159,7 @@ class PointInTimeStore:
         self._conn = duckdb.connect(str(path), read_only=read_only)
         if not read_only:
             self._conn.execute(_DDL).fetchall()
+            self._conn.execute(_SUPERSEDED_DDL).fetchall()
 
     def close(self) -> None:
         self._conn.close()
@@ -181,6 +192,22 @@ class PointInTimeStore:
 
     def count(self) -> int:
         return _first(self._conn.execute("SELECT count(*) FROM observations").fetchall())[0]
+
+    def supersede(self, old_id: str, new: Observation, reason: str, at: datetime) -> bool:
+        """Correct a recording error: store the corrected row, then mark the old one superseded.
+        Returns False when the old row was already superseded."""
+        if _first(self._conn.execute("SELECT 1 FROM superseded WHERE observation_id = ?", [old_id]).fetchall()):
+            return False
+        self.add([new])
+        self._conn.execute("INSERT INTO superseded VALUES (?,?,?,?) ON CONFLICT DO NOTHING",
+                           [old_id, new.observation_id, reason, to_micros(ensure_utc(at))]).fetchall()
+        return True
+
+    def superseded_count(self) -> int:
+        try:
+            return _first(self._conn.execute("SELECT count(*) FROM superseded").fetchall())[0]
+        except duckdb.CatalogException:
+            return 0
 
     def as_of(self, decision_time: datetime) -> AsOfView:
         return AsOfView(self, decision_time)

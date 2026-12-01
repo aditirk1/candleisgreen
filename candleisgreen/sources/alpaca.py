@@ -172,7 +172,8 @@ class AlpacaData:
 
     def daily_bars(self, symbols: Iterable[str], start: date, end: date, now: datetime) -> dict[str, list[dict]]:
         """Daily bars, unadjusted, for every symbol between two session dates inclusive."""
-        end_ts = session_close_utc(end, self.close_hhmm)
+        from ..calendars import close_local
+        end_ts = session_close_utc(end, close_local(end, self.close_hhmm))
         if self.cfg.bars_feed == "sip" and end_ts > self.latest_allowed_end(now):
             raise TooEarlyError(f"bars for {end} are not free until {self.cfg.sip_delay_minutes} minutes after the close")
         base_params = {

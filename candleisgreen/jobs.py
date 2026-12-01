@@ -8,6 +8,7 @@ cloud run is missing. No artificial load is generated to avoid Oracle's idle rul
     python -m candleisgreen.jobs catch-up --workdir var/live [--fake]
     python -m candleisgreen.jobs fallback --workdir var/live [--fake]
     python -m candleisgreen.jobs heartbeat --workdir var/live
+    python -m candleisgreen.jobs fix-early-closes --workdir var/live
 """
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ from .core.timeutil import ensure_utc, local_to_utc, utc_now
 from .data.instruments import InstrumentMaster
 from .data.pit_store import PointInTimeStore
 from .sources import recorder
-from .calendars import is_trading_day
+from .calendars import close_local, is_trading_day
 from .sources.alpaca import AlpacaData, HttpTransport, TooEarlyError
 
 HEARTBEAT = "heartbeat.json"
@@ -80,7 +81,8 @@ def last_collectable_session(now: datetime, cfg: AppConfig) -> date:
     tz = cfg.time.market_timezone
     day = ensure_utc(now).astimezone(ZoneInfo(tz)).date()
     for _ in range(15):
-        ready = local_to_utc(day, cfg.sources.recorder.close_time_local, tz) + timedelta(minutes=cfg.sources.alpaca.sip_delay_minutes)
+        close = close_local(day, cfg.sources.recorder.close_time_local)
+        ready = local_to_utc(day, close, tz) + timedelta(minutes=cfg.sources.alpaca.sip_delay_minutes)
         if is_trading_day(day) and ensure_utc(now) >= ready:
             return day
         day -= timedelta(days=1)
@@ -126,14 +128,20 @@ def run(job: str, workdir: Path, fake: bool, now: Optional[datetime] = None, cfg
     store = PointInTimeStore(workdir / "pit.duckdb")
     try:
         master = InstrumentMaster(store.connection)
+        # Correct earlier recording errors first. Idempotent, and it never deletes a row.
+        from .data.corrections import fix_early_closes
+        corrected = fix_early_closes(store, cfg, now)
+        if job == "fix-early-closes":
+            write_heartbeat(workdir / "heartbeats" / "corrections", job, "ok", now, {"corrected": corrected})
+            return {"ran": True, "corrected": corrected}
         data = _data(cfg, fake, now)
         if job == "record":
             day = last_collectable_session(now, cfg)
             res = recorder.record_session(day, data, store, master, now, cfg)
-            detail = {"sessions": [day.isoformat()], "observations_added": res.observations_added}
+            detail = {"sessions": [day.isoformat()], "observations_added": res.observations_added, "corrected": corrected}
         elif job in ("catch-up", "fallback"):
             days = catch_up(data, store, master, now, cfg)
-            detail = {"sessions": [d.isoformat() for d in days]}
+            detail = {"sessions": [d.isoformat() for d in days], "corrected": corrected}
         else:
             raise ValueError(f"unknown job {job}")
         write_heartbeat(workdir, job, "ok", now, detail)
@@ -147,7 +155,7 @@ def run(job: str, workdir: Path, fake: bool, now: Optional[datetime] = None, cfg
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="CandleIsGreen scheduled jobs. Paper only.")
-    parser.add_argument("job", choices=["record", "catch-up", "fallback", "heartbeat"])
+    parser.add_argument("job", choices=["record", "catch-up", "fallback", "heartbeat", "fix-early-closes"])
     parser.add_argument("--workdir", default="var/live")
     parser.add_argument("--fake", action="store_true", help="use the offline synthetic market")
     args = parser.parse_args(argv)
