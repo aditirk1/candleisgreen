@@ -54,6 +54,26 @@ def heartbeat_stale(workdir: Path, now: datetime, max_age_hours: float) -> bool:
     return age > timedelta(hours=max_age_hours)
 
 
+def feed_status(workdir: Path, now: datetime, cfg: AppConfig, last_recorded: Optional[date], known: bool = True) -> dict:
+    """OK when the latest session the free data allows is recorded and complete, STALE otherwise.
+    Judged on the data, not on the clock, so a weekend without new sessions stays OK. When the
+    database could not be read (`known` False) the heartbeat age decides instead."""
+    beat = read_heartbeat(workdir) or {}
+    expected = last_collectable_session(now, cfg)
+    if not known:
+        stale = heartbeat_stale(workdir, now, cfg.sources.recorder.heartbeat_max_age_hours)
+        return {"status": "STALE" if stale else "OK", "expected_session": expected.isoformat(), "last_recorded": None,
+                "reason": "Price database busy, judged by the last run time", "last_run": beat.get("finished_at"), "job": beat.get("job")}
+    ok = last_recorded is not None and last_recorded >= expected
+    reason = (f"Recorded through {last_recorded}" if ok else
+              f"Latest recorded session {last_recorded or 'none'}, the free data allows {expected}")
+    if not ok and beat.get("status") == "failed":
+        reason += f". Last run failed: {beat.get('error', 'no detail')}"
+    return {"status": "OK" if ok else "STALE", "expected_session": expected.isoformat(),
+            "last_recorded": last_recorded.isoformat() if last_recorded else None, "reason": reason,
+            "last_run": beat.get("finished_at"), "job": beat.get("job")}
+
+
 def last_collectable_session(now: datetime, cfg: AppConfig) -> date:
     """Most recent trading session whose close plus the free-plan delay has passed. Weekends and
     market holidays are skipped, so Saturday, Sunday and Monday before the close all give Friday."""

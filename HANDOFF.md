@@ -19,6 +19,27 @@ Each asset class now records eight levels in `config/capabilities.yaml` (entries
 
 Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA (need your credentials), CME (site did not answer), Kraken (license unconfirmed).
 
+### Empty Global page on a real workdir, 2026-12-01
+
+On Aditi's computer every Global section was empty because none of the data jobs had run. They run only on schedule under `scheduler serve`, which was never started, and there was no way to run one on demand. Two display faults made it look worse: the "Daily price recording" row ignored `jobs catch-up`, which writes a different heartbeat file, and "Feed" went STALE 26 hours after the last run, weekends included.
+
+| Change | Test |
+| --- | --- |
+| `python -m candleisgreen.scheduler refresh --workdir var/live [--jobs fx,macro,...]` runs the read-only data jobs now: fx, macro, global_factors, record, trials, ownership. It refuses decide, execute and expire | `tests/test_data_refresh.py` |
+| A job that cannot run (no FRED key, no JKP files) is recorded as `not_available` with its reason, never as ok. The Global schedule shows the reason | Same file |
+| The price recording row reads the newer of the scheduler heartbeat and the `catch-up` heartbeat | Same file |
+| Feed status is OK when the latest session the free data allows is recorded, STALE otherwise with the reason. A weekend no longer turns it STALE. If the database is busy the heartbeat age decides, as before | Same file |
+
+What fills each Global section, on your computer:
+
+| Section | Needs | Command |
+| --- | --- | --- |
+| Exchange rates | Nothing. FRED's public files. Checked from the build environment: rates through 2026-11-23 | `refresh --jobs fx` |
+| Economic data | A free FRED API key in `FRED_API_KEY` (fred.stlouisfed.org, My Account, API Keys) | `refresh --jobs macro` |
+| Momentum in other countries | JKP Global Factor Data files you download yourself into `var/live/jkp/`. Research only, non-commercial license | `refresh --jobs global_factors` |
+| Daily price recording | Your Alpaca keys | `refresh --jobs record`, or `jobs catch-up` |
+| The whole schedule, every day | Leave `.venv/bin/python -m candleisgreen.scheduler serve --workdir var/live` running | |
+
 ### First real stock collection: HTTP 414 fix, 2026-11-28
 
 Aditi's first `jobs catch-up` with real Alpaca keys failed with HTTP 414. `corporate_actions()` put every symbol of the universe into one URL (the old code builds a 54,200-character URL for 6,000 symbols). Daily bars were batched, corporate actions were not.
@@ -70,7 +91,7 @@ Executed after these fixes: full suite 417 passed and 8 skipped (live checks). L
 - Shared: `markets/store.py` (point-in-time store, separate from stocks), `sources/public_http.py` (read-only, host allowlist), `markets/service.py` (recording jobs), `api/assets.py` (routes), registry and API tests in `tests/test_asset_levels.py` (6).
 - Live checks in `tests/test_live_sources.py`, skipped unless `CANDLE_LIVE=1`. Crypto and CFTC passed on 2026-11-28. Options and OANDA wait for credentials.
 
-`make ci`: 433 passed, 9 skipped (the live checks). Playwright: 125 checks passed, including Focus-mode guards on every asset class view.
+`make ci`: 441 passed, 9 skipped (the live checks). Playwright: 125 checks passed, including Focus-mode guards on every asset class view.
 
 ### Waiting on you
 

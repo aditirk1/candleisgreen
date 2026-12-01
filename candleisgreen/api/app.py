@@ -22,7 +22,7 @@ from ..core.timeutil import utc_now
 from ..data.pit_store import PointInTimeStore
 from ..earnings import consensus_label, scorecard
 from ..execution_quality import by_window
-from ..jobs import heartbeat_stale, read_heartbeat
+from ..jobs import read_heartbeat
 from ..journal import Journal
 from ..research.registry import ResearchRegistry
 from ..reasoning import explain
@@ -141,15 +141,17 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             r["weight"] = (r["market_value"] / equity) if r["market_value"] is not None and equity else None
         return {"cash": cash, "invested": value, "equity": equity, "positions": rows}
 
+    def feed_now(now):
+        from ..jobs import feed_status
+        got = with_store(lambda store, master: ("read", master.last_complete_session()))
+        return feed_status(workdir, now, cfg, got[1] if got else None, known=got is not None)
+
     @app.get("/api/status")
     def status():
         now = clock()
-        beat = read_heartbeat(workdir)
-        stale = heartbeat_stale(workdir, now, cfg.sources.recorder.heartbeat_max_age_hours)
         return {
             "mode": cfg.execution.mode, "venue": venue, "now": now.isoformat(),
-            "feed": {"status": "STALE" if stale else "OK", "last_run": beat.get("finished_at") if beat else None,
-                     "job": beat.get("job") if beat else None},
+            "feed": feed_now(now),
             "risk_service": risk_state(), "api": "OK",
         }
 
@@ -164,8 +166,9 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
         alerts = []
         for p in journal.proposals(status="blocked")[-20:]:
             alerts.append({"symbol": p.symbol, "event": "order blocked", "detail": p.reason.split("\n")[0], "time": p.updated_at})
-        if heartbeat_stale(workdir, clock(), cfg.sources.recorder.heartbeat_max_age_hours):
-            alerts.insert(0, {"symbol": "", "event": "data job missed its schedule", "detail": "feed STALE", "time": clock().isoformat()})
+        feed = feed_now(clock())
+        if feed["status"] != "OK":
+            alerts.insert(0, {"symbol": "", "event": "price data is behind", "detail": feed["reason"], "time": clock().isoformat()})
         def cluster_alert(store, master):
             from ..clusters import UNSTABLE, latest_run
             last = latest_run(store.connection)
@@ -242,7 +245,7 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
                               "text": f"Loss since the last decision is {loss:.2%}, the stop is {stop:.2%}", "screen": "rules"})
         health = [
             {"part": "Risk service", "status": rs.get("status"), "detail": "kill switch on" if rs.get("kill_switch") else "kill switch off"},
-            {"part": "Price data job", "status": st["feed"]["status"], "detail": f"last run {st['feed']['last_run'] or 'never'}"},
+            {"part": "Price data job", "status": st["feed"]["status"], "detail": st["feed"]["reason"]},
             {"part": "Reconciliation", "status": {True: "OK", False: "MISMATCH", None: "NOT RUN"}[journal.last_reconciliation()], "detail": "broker against journal"},
             {"part": "Workstation API", "status": "OK", "detail": f"config {cfg.config_version}"},
         ]
@@ -504,10 +507,16 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
                           "usd_per_unit": table.usd_per_unit(cur, days[-1]) if days else None})
         evidence_path = workdir / "global" / "momentum_by_market.json"
         evidence = _json.loads(evidence_path.read_text()) if evidence_path.exists() else []
-        sessions = [{"slot": s, "utc": t, "last_run": (read_heartbeat(workdir / "heartbeats" / n) or {}).get("finished_at"),
-                     "status": (read_heartbeat(workdir / "heartbeats" / n) or {}).get("status", "NOT RUN"), "job": n}
-                    for s, t in cfg.markets.sessions_utc.items() for n in [{"asia_pacific": "global_factors", "europe": "fx",
-                                                                             "us": "record", "overnight_review": "review"}[s]]]
+        def beat_for(name):
+            beats = [b for b in (read_heartbeat(workdir / "heartbeats" / name),
+                                 read_heartbeat(workdir) if name == "record" else None) if b]  # catch-up writes the top-level one
+            return max(beats, key=lambda b: b.get("finished_at", "")) if beats else {}
+        sessions = []
+        for s, t in cfg.markets.sessions_utc.items():
+            n = {"asia_pacific": "global_factors", "europe": "fx", "us": "record", "overnight_review": "review"}[s]
+            b = beat_for(n)
+            sessions.append({"slot": s, "utc": t, "job": n, "last_run": b.get("finished_at"), "status": b.get("status", "NOT RUN"),
+                             "detail": b.get("error") or b.get("reason")})
         caps = load_capabilities()
         entitlements = [{"capability": k, "status": v.status.value, "label": v.label} for k, v in caps.capabilities.items()]
         rules_path = Path(__file__).resolve().parents[2] / "config" / "markets.yaml"

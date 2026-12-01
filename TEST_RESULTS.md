@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-11-28, **433 passed, 9 skipped, 0 failed** in about 238 seconds on Python 3.13. The 9 skipped are live source checks. The 8 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-12-01, **441 passed, 9 skipped, 0 failed** in about 266 seconds on Python 3.13. The 9 skipped are live source checks. The 8 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 
@@ -14,6 +14,11 @@ uses invented values in a source's documented format and is not evidence the liv
 
 `.venv/bin/python -m pytest`: **412 passed, 8 skipped, 0 failed**.
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
+
+### Data refresh and feed status, 2026-12-01
+
+Full suite **441 passed, 9 skipped, 0 failed**. `tests/test_data_refresh.py`: 8 tests, all passing, offline. Browser checks: **125 passed**.
+Run for real from the build environment: `scheduler refresh --jobs fx,macro,global_factors` downloaded FRED exchange rates through 2026-11-23, and reported macro (no FRED key) and global factors (no JKP files) as not available.
 
 ### Stock collection fix (HTTP 414), 2026-11-28
 

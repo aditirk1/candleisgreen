@@ -169,11 +169,20 @@ def slot_times(day: date, cfg: AppConfig) -> list[tuple[datetime, str]]:
 
 
 def run_slot(slot: str, now: datetime, workdir: Path, cfg: AppConfig, fake: bool, report: Optional[WeekReport] = None) -> list[dict]:
+    return run_slot_jobs(JOBS[slot], slot, now, workdir, cfg, fake, report)
+
+
+def run_slot_jobs(jobs_: list, slot: str, now: datetime, workdir: Path, cfg: AppConfig, fake: bool,
+                  report: Optional[WeekReport] = None) -> list[dict]:
     results = []
-    for name, job in JOBS[slot]:
+    for name, job in jobs_:
         try:
             out = job(now, workdir, cfg, fake)
-            write_heartbeat(workdir / "heartbeats" / name, name, "ok", now, {"slot": slot})
+            if isinstance(out, dict) and out.get("status") == "NOT AVAILABLE":
+                # Nothing could run (no key, no files). Recorded as such, never as a success.
+                write_heartbeat(workdir / "heartbeats" / name, name, "not_available", now, {"slot": slot, "reason": out.get("reason")})
+            else:
+                write_heartbeat(workdir / "heartbeats" / name, name, "ok", now, {"slot": slot})
             results.append({"slot": slot, "job": name, "at": now.isoformat(), "ok": True, "detail": out})
         except Exception as exc:
             write_heartbeat(workdir / "heartbeats" / name, name, "failed", now, {"error": f"{type(exc).__name__}: {exc}"})
@@ -183,6 +192,27 @@ def run_slot(slot: str, now: datetime, workdir: Path, cfg: AppConfig, fake: bool
         report.runs += results
         report.failures += [r for r in results if not r["ok"]]
     return results
+
+
+# Jobs that only read sources and write data. None of them decides, sends or cancels an order.
+DATA_JOBS: dict[str, Job] = {"fx": _fx, "macro": _macro, "global_factors": _global_factors, "record": _record,
+                             "trials": _trials, "ownership": _ownership}
+
+
+def refresh(workdir: Path, cfg: Optional[AppConfig] = None, names: Optional[list[str]] = None, fake: bool = False,
+            now: Optional[datetime] = None) -> list[dict]:
+    """Run data jobs now instead of waiting for their slot. Each failure is recorded and the rest still run."""
+    cfg = cfg or load_config()
+    now = now or datetime.now(UTC)
+    names = names or list(DATA_JOBS)
+    unknown = [n for n in names if n not in DATA_JOBS]
+    if unknown:
+        raise ValueError(f"not a data job: {', '.join(unknown)}. Choose from {', '.join(DATA_JOBS)}")
+    out = []
+    for n in names:
+        res = run_slot_jobs([(n, DATA_JOBS[n])], "refresh", now, workdir, cfg, fake)
+        out += res
+    return out
 
 
 def run_week(start: date, workdir: Path, cfg: Optional[AppConfig] = None, fake: bool = True) -> WeekReport:
@@ -215,12 +245,19 @@ def serve(workdir: Path, fake: bool) -> None:  # pragma: no cover - long-running
 
 if __name__ == "__main__":  # pragma: no cover
     parser = argparse.ArgumentParser(description="Follow-the-sun jobs. Paper only. No orders.")
-    parser.add_argument("command", choices=["serve", "week"])
+    parser.add_argument("command", choices=["serve", "week", "refresh"],
+                        help="serve: run on schedule. week: simulate seven days. refresh: run the data jobs now")
     parser.add_argument("--workdir", default="var/live")
     parser.add_argument("--fake", action="store_true")
     parser.add_argument("--start", default=None)
+    parser.add_argument("--jobs", default=None, help=f"refresh only these, comma separated: {', '.join(DATA_JOBS)}")
     args = parser.parse_args()
-    if args.command == "serve":
+    if args.command == "refresh":
+        for r in refresh(Path(args.workdir), names=args.jobs.split(",") if args.jobs else None, fake=args.fake):
+            d = r.get("detail") or {}
+            state = "failed: " + r["error"] if not r["ok"] else ("not available: " + str(d.get("reason")) if isinstance(d, dict) and d.get("status") == "NOT AVAILABLE" else "ok")
+            print(f"{r['job']:<15} {state}")
+    elif args.command == "serve":
         serve(Path(args.workdir), args.fake)
     else:
         rep = run_week(date.fromisoformat(args.start) if args.start else date.today(), Path(args.workdir), fake=args.fake)
