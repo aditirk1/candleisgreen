@@ -19,6 +19,24 @@ Each asset class now records eight levels in `config/capabilities.yaml` (entries
 
 Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA (need your credentials), CME (site did not answer), Kraken (license unconfirmed).
 
+### Four data blockers from the 2026-12-01 review
+
+| Blocker | What changed | Tests |
+| --- | --- | --- |
+| Early-close timestamps | Bars, the collectable-session check and the free-data delay use the calendar's early close (13:00 ET on 2026-11-27, 2026-12-24, 2027-11-26). Rows already stored at 16:00 on an early-close day get a corrected copy and a supersede record: the wrong row stays for audit, every read skips it, and the corrected row keeps its recorded usable-from time. Runs automatically before every recording job, or alone with `jobs fix-early-closes` | `tests/test_early_close.py` (6) |
+| Missing bars | Each missing symbol gets a reason: outside the consolidated feed (for example OTC), not tradable, new listing, no trading in the last 10 sessions, or unexplained. Sessions are complete, reconciled or incomplete. Recording jobs re-request only unexplained symbols for the 10 latest incomplete sessions, at most 3 times. Bars found late count from the repair time. `jobs coverage` reports, `jobs repair` repairs now, `/api/coverage` and Home's system health show it | `tests/test_coverage.py` (5) |
+| Live startup and freshness | `make live` starts the risk service, the API and a data-only scheduler on `var/live`, runs the data jobs once at start, refuses busy ports, names missing keys, and stops all on Ctrl+C. The data-only scheduler never runs the decide, execute or expire jobs. The top bar names the data directory. Feed freshness is judged on recorded sessions (since `e3799a1`) | `tests/test_data_refresh.py` (12), and the script was run here against a scratch directory |
+| SEC and FRED | `data/validation.py` checks publication times. A new `sec_fundamentals` data job fetches company financials for recorded US-listed issuers, 100 per run, never-fetched first, and validates what it stored. FRED vintages are validated the same way | `tests/test_validation.py` (3), and live: SEC passed here for AAPL, MSFT and NVDA with zero problems. FRED needs your key |
+
+Still to do, as the review recommends, once these run cleanly on your computer: historical backfill with survivorship labels (backfilled ranges are already stored as `backfill` and backtests on them are labeled), then prospective paper evaluation.
+
+On your computer, after `git pull`:
+
+```
+make live
+.venv/bin/python -m candleisgreen.jobs coverage --workdir var/live
+```
+
 ### Empty Global page on a real workdir, 2026-12-01
 
 On Aditi's computer every Global section was empty because none of the data jobs had run. They run only on schedule under `scheduler serve`, which was never started, and there was no way to run one on demand. Two display faults made it look worse: the "Daily price recording" row ignored `jobs catch-up`, which writes a different heartbeat file, and "Feed" went STALE 26 hours after the last run, weekends included.
@@ -91,7 +109,7 @@ Executed after these fixes: full suite 417 passed and 8 skipped (live checks). L
 - Shared: `markets/store.py` (point-in-time store, separate from stocks), `sources/public_http.py` (read-only, host allowlist), `markets/service.py` (recording jobs), `api/assets.py` (routes), registry and API tests in `tests/test_asset_levels.py` (6).
 - Live checks in `tests/test_live_sources.py`, skipped unless `CANDLE_LIVE=1`. Crypto and CFTC passed on 2026-11-28. Options and OANDA wait for credentials.
 
-`make ci`: 441 passed, 9 skipped (the live checks). Playwright: 125 checks passed, including Focus-mode guards on every asset class view.
+`make ci`: 459 passed, 11 skipped (the live checks). Playwright: 125 checks passed, including Focus-mode guards on every asset class view.
 
 ### Waiting on you
 

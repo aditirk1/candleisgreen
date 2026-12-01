@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-12-01, **441 passed, 9 skipped, 0 failed** in about 266 seconds on Python 3.13. The 9 skipped are live source checks. The 8 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-12-01, **459 passed, 11 skipped, 0 failed** on Python 3.13. The 11 skipped are live source checks. The 8 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 
@@ -14,6 +14,13 @@ uses invented values in a source's documented format and is not evidence the liv
 
 `.venv/bin/python -m pytest`: **412 passed, 8 skipped, 0 failed**.
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
+
+### Four data blockers, 2026-12-01
+
+New tests: `tests/test_early_close.py` 6, `tests/test_coverage.py` 5 (documented shape), `tests/test_validation.py` 3 (2 recorded on real Apple EDGAR responses, 1 documented shape), and 4 more in `tests/test_data_refresh.py`. `tests/test_phase6.py` now counts 13 jobs a day.
+Live checks at 2026-12-01 19:13 UTC in the build environment: **7 passed, 4 skipped**. New and passed: `test_sec_fundamentals_ingest_and_pass_publication_time_validation` (real EDGAR facts for AAPL, MSFT, NVDA, zero validation problems, run with the generic research user agent). Skipped: two Alpaca stock checks and the FRED check for lack of keys, OANDA for lack of a token.
+`scripts/live.sh` was started against a scratch directory: the API named the directory, the data-only scheduler listed only the four data slots, and each data job reported ok, not available or failed with its reason.
+Browser checks: **125 passed**.
 
 ### Data refresh and feed status, 2026-12-01
 
