@@ -180,14 +180,25 @@ class WeekReport:
         return not self.failures and self.manual_steps == 0
 
 
+def data_slots(cfg: AppConfig) -> list[tuple[str, str, Optional[str]]]:
+    """(slot, HH:MM, time zone or None for UTC). The US recording follows New York time, so it stays after
+    the close plus the free-data delay and before the decision all year, through daylight saving."""
+    out = [(s, t, None) for s, t in cfg.markets.sessions_utc.items()]
+    out.append(("us", cfg.sources.recorder.run_time_local, cfg.time.market_timezone))
+    return out
+
+
 def slot_times(day: date, cfg: AppConfig) -> list[tuple[datetime, str]]:
-    out = []
-    for slot, hhmm in cfg.markets.sessions_utc.items():
-        h, m = (int(x) for x in hhmm.split(":"))
-        out.append((datetime.combine(day, time(h, m), tzinfo=UTC), slot))
-    # The pre-open check follows New York local time, so it moves with daylight saving.
     from .core.timeutil import local_to_utc
 
+    out = []
+    for slot, hhmm, tz_ in data_slots(cfg):
+        if tz_:
+            out.append((local_to_utc(day, hhmm, tz_), slot))
+        else:
+            h, m = (int(x) for x in hhmm.split(":"))
+            out.append((datetime.combine(day, time(h, m), tzinfo=UTC), slot))
+    # The order jobs follow New York local time, so they move with daylight saving.
     tz = cfg.time.market_timezone
     out.append((local_to_utc(day, cfg.time.preopen_check_local, tz), "us_preopen"))
     out.append((local_to_utc(day, cfg.time.execution_window_start_local, tz), "us_execution"))
@@ -208,12 +219,14 @@ def run_slot_jobs(jobs_: list, slot: str, now: datetime, workdir: Path, cfg: App
             out = job(now, workdir, cfg, fake)
             if isinstance(out, dict) and out.get("status") == "NOT AVAILABLE":
                 # Nothing could run (no key, no files). Recorded as such, never as a success.
-                write_heartbeat(workdir / "heartbeats" / name, name, "not_available", now, {"slot": slot, "reason": out.get("reason")})
+                write_heartbeat(workdir / "heartbeats" / name, name, "not_available", now,
+                                {"slot": slot, "mode": cfg.execution.mode, "reason": out.get("reason")})
             else:
-                write_heartbeat(workdir / "heartbeats" / name, name, "ok", now, {"slot": slot})
+                write_heartbeat(workdir / "heartbeats" / name, name, "ok", now, {"slot": slot, "mode": cfg.execution.mode})
             results.append({"slot": slot, "job": name, "at": now.isoformat(), "ok": True, "detail": out})
         except Exception as exc:
-            write_heartbeat(workdir / "heartbeats" / name, name, "failed", now, {"error": f"{type(exc).__name__}: {exc}"})
+            write_heartbeat(workdir / "heartbeats" / name, name, "failed", now,
+                            {"mode": cfg.execution.mode, "error": f"{type(exc).__name__}: {exc}"})
             results.append({"slot": slot, "job": name, "at": now.isoformat(), "ok": False,
                             "error": f"{type(exc).__name__}: {exc}", "trace": traceback.format_exc(limit=3)})
     if report is not None:
@@ -269,9 +282,9 @@ def scheduled_slots(cfg: AppConfig, data_only: bool) -> list[tuple[str, int, int
     """(slot, hour, minute, time zone or None for UTC, misfire grace seconds). Data-only leaves out every
     slot that decides, sends or cancels an order."""
     out = []
-    for slot, hhmm in cfg.markets.sessions_utc.items():
+    for slot, hhmm, tz in data_slots(cfg):
         h, m = (int(x) for x in hhmm.split(":"))
-        out.append((slot, h, m, None, 3600))
+        out.append((slot, h, m, tz, 3600))
     if not data_only:
         for slot, hhmm, grace in (("us_preopen", cfg.time.preopen_check_local, 1200),
                                   ("us_execution", cfg.time.execution_window_start_local, 1200),
@@ -282,10 +295,17 @@ def scheduled_slots(cfg: AppConfig, data_only: bool) -> list[tuple[str, int, int
     return out
 
 
+def started(workdir: Path, cfg: AppConfig, data_only: bool, now: datetime) -> None:
+    """Record the mode and settings version the scheduler runs with, so the website can show a mismatch."""
+    write_heartbeat(workdir / "heartbeats" / "scheduler", "scheduler", "running", now,
+                    {"mode": cfg.execution.mode, "data_only": data_only, "config_hash": cfg.config_hash})
+
+
 def serve(workdir: Path, fake: bool, data_only: bool = False, refresh_now: bool = False) -> None:  # pragma: no cover - long-running process
     from apscheduler.schedulers.blocking import BlockingScheduler
 
     cfg = load_config()
+    started(workdir, cfg, data_only, datetime.now(UTC))
     if refresh_now:
         for r in refresh(workdir, cfg, fake=fake):
             print(f"{r['job']:<15} {describe(r)}", flush=True)

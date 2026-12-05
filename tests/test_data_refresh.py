@@ -73,7 +73,7 @@ def test_the_global_schedule_shows_catch_up_runs_and_reasons(tmp_path):
 
 def test_the_live_scheduler_never_schedules_an_order_job():
     data_only = [s[0] for s in scheduler.scheduled_slots(CFG, data_only=True)]
-    assert data_only == list(CFG.markets.sessions_utc) and not set(data_only) & set(scheduler.ORDER_SLOTS)
+    assert data_only == [*CFG.markets.sessions_utc, "us"] and not set(data_only) & set(scheduler.ORDER_SLOTS)
     assert set(scheduler.ORDER_SLOTS) <= {s[0] for s in scheduler.scheduled_slots(CFG, data_only=False)}
     for slot in data_only:
         assert {name for name, _ in scheduler.JOBS[slot]} <= {"fx", "macro", "global_factors", "record", "review", "clusters", "trials",
@@ -85,7 +85,7 @@ def test_make_live_starts_the_data_only_scheduler_on_var_live():
     from tests.phase1_env import ROOT
     script = (ROOT / "scripts" / "live.sh").read_text()
     assert subprocess.run(["bash", "-n", str(ROOT / "scripts" / "live.sh")]).returncode == 0
-    assert "--data-only" in script and 'WORK="${WORK:-var/live}"' in script and "--mode manual_simulation" in script
+    assert "--data-only" in script and 'WORK="${WORK:-var/live}"' in script and "--mode" not in script
     assert "live:\n\tscripts/live.sh" in (ROOT / "Makefile").read_text()
 
 

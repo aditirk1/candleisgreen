@@ -190,3 +190,23 @@ def test_oanda_practice_candles_and_prices():
     bars = to_bars("EUR_USD", rows, "D", CFG.assets.forex)
     assert bars and all(b.bid_close < b.ask_close for b in bars)
     assert "EUR_USD" in api.pricing()
+
+
+@pytest.mark.skipif(not os.environ.get("APCA_API_KEY_ID"), reason="needs Alpaca paper keys")
+def test_alpaca_paper_account_read_only():
+    """Reads the paper account, positions, open orders and the clock. Sends nothing."""
+    from candleisgreen.broker.paper_check import check
+    from candleisgreen.sources.alpaca import HttpTransport
+
+    class Counting:
+        def __init__(self, inner):
+            self.inner, self.paths = inner, []
+
+        def get(self, base, path, params):
+            self.paths.append(path)
+            return self.inner.get(base, path, params)
+    t = Counting(HttpTransport(CFG.sources.alpaca))
+    out = check(t, CFG)
+    print(out)
+    assert out["orders_sent"] == 0 and set(t.paths) == {"/v2/account", "/v2/positions", "/v2/orders", "/v2/clock"}
+    assert out["account"]["number"].startswith("PA") and out["status"] == "OK", out["problems"]

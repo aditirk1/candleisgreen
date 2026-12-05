@@ -159,7 +159,7 @@ clustering:
   refresh_days: 28
 
 execution:
-  mode: auto_simulation
+  mode: manual_simulation
   # Must stay false. The loader refuses any other value.
   live_trading_enabled: false
   simulator_starting_equity_usd: 100000
@@ -302,7 +302,8 @@ markets:
   # Listings on these venues can be tagged direct. Everything else is research only (spec principle 11).
   us_exchanges: [NYSE, NASDAQ, ARCA, AMEX, BATS, NYSEARCA, NYSEAMERICAN, IEX]
   # Follow-the-sun job slots, as UTC times of day.
-  sessions_utc: {asia_pacific: "08:00", europe: "17:00", us: "21:20", overnight_review: "02:00"}
+  sessions_utc: {asia_pacific: "08:00", europe: "17:00", overnight_review: "02:00"}
+  # The US recording runs at sources.recorder.run_time_local in New York time, so it follows daylight saving.
 
 sizing:
   # Phase 1 sizing for a single Level A model. Must stay at or under the hard position limit.

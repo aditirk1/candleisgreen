@@ -21,8 +21,6 @@ from .core.audit import AuditLog
 from .core.config import AppConfig
 from .core.schemas import Venue
 from .core.timeutil import ensure_utc, local_to_utc
-from .data.instruments import InstrumentMaster
-from .data.pit_store import PointInTimeStore
 from .journal import Journal
 
 NO_ORDER_MODES = ("research", "teaching")
@@ -65,18 +63,27 @@ def decide(now: datetime, workdir: Path, cfg: AppConfig, fake: bool) -> dict:
     if cfg.execution.mode in NO_ORDER_MODES:
         return {"ran": False, "reason": f"mode {cfg.execution.mode} makes no proposals"}
     session = next_session(day)
-    store = PointInTimeStore(workdir / "pit.duckdb")
+    # Today's close must be in the record before deciding. Catch-up records any collectable session that
+    # is missing, holding the database only while it writes. A failure is reported, and the decision
+    # still runs on what is recorded: its own data checks refuse a stale universe.
+    from . import jobs
+    try:
+        caught = jobs.run("catch-up", workdir, fake=fake, now=now, cfg=cfg)
+        catch_up = {"sessions": caught.get("sessions", []), "status": "ok"}
+    except Exception as e:  # noqa: BLE001
+        catch_up = {"status": "failed", "error": str(e)}
+    limits = _effective_limits(cfg)                                    # network, before the database is opened
+    from .data.db import open_db
     journal = _journal(workdir, cfg)
     try:
-        master = InstrumentMaster(store.connection)
-        res = run_decision(day, session, store, master, journal, cfg, now, limits=_effective_limits(cfg))
-        composite = _composite(store, master, workdir, cfg, day, session, now)
+        with open_db(workdir, cfg) as (store, master):                  # computation only, no network inside
+            res = run_decision(day, session, store, master, journal, cfg, now, limits=limits)
+            composite = _composite(store, master, workdir, cfg, day, session, now)
     finally:
         journal.close()
-        store.close()
     return {"ran": True, "decision_date": day.isoformat(), "session_date": session.isoformat(),
             "forecasts": res.forecasts, "proposals": len(res.proposal_ids),
-            "composite": composite}
+            "composite": composite, "catch_up": catch_up}
 
 
 def _composite(store, master, workdir: Path, cfg: AppConfig, day: date, session: date, now: datetime) -> dict:
@@ -128,10 +135,12 @@ def execute(now: datetime, workdir: Path, cfg: AppConfig, fake: bool, risk=None,
     mode = cfg.execution.mode
     if mode in NO_ORDER_MODES:
         return {"ran": False, "reason": f"mode {mode} places no orders"}
-    store = PointInTimeStore(workdir / "pit.duckdb", read_only=True)
     journal = _journal(workdir, cfg)
+    # Copy what execution reads in one short open, then leave the file free through the whole window.
+    from .data.snapshot import memory_copy
+    needed = set(journal.positions()) | {p.instrument_id for p in journal.proposals(day)}
+    store, master = memory_copy(workdir, cfg, needed)
     try:
-        master = InstrumentMaster.reader(store.connection)
         if fake:
             from .sources.alpaca_fake import FakeAlpacaTransport
             transport = FakeAlpacaTransport(now=now)

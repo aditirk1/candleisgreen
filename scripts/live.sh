@@ -24,7 +24,7 @@ if [ -d ui/node_modules ]; then (cd ui && npm run --silent build > /dev/null); f
 
 "$PY" -m candleisgreen.risk.service --port "$RISK_PORT" --state-dir "$WORK/risk" > "$WORK/logs/risk.log" 2>&1 &
 RISK=$!
-"$PY" -m candleisgreen.api --workdir "$WORK" --risk-url "http://127.0.0.1:$RISK_PORT" --port "$PORT" --mode manual_simulation > "$WORK/logs/api.log" 2>&1 &
+"$PY" -m candleisgreen.api --workdir "$WORK" --risk-url "http://127.0.0.1:$RISK_PORT" --port "$PORT" > "$WORK/logs/api.log" 2>&1 &
 API=$!
 "$PY" -m candleisgreen.scheduler serve --workdir "$WORK" --data-only --refresh-now > "$WORK/logs/scheduler.log" 2>&1 &
 SCHED=$!

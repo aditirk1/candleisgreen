@@ -183,6 +183,24 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
                           f"in the last {cfg.sources.recorder.coverage_lookback_sessions} sessions. Others are re-requested up to "
                           f"{cfg.sources.recorder.repair_max_attempts} times"}
 
+    def scheduler_state() -> dict:
+        """The mode the scheduler started with, against the mode this website enforces. Both read the same
+        settings file, so they differ only when the file changed and one of them was not restarted."""
+        from ..jobs import read_heartbeat
+        b = read_heartbeat(workdir / "heartbeats" / "scheduler")
+        if not b:
+            return {"status": "NOT RUN", "mode": None, "matches": True}
+        same_mode = b.get("mode") == cfg.execution.mode
+        same_settings = b.get("config_hash") == cfg.config_hash
+        out = {"status": "OK" if same_mode else "MODE MISMATCH", "mode": b.get("mode"), "data_only": b.get("data_only"),
+               "started_at": b.get("finished_at"), "matches": same_mode, "same_settings": same_settings}
+        if not same_mode:
+            out["detail"] = (f"The scheduler runs in {b.get('mode')} and this website in {cfg.execution.mode}. "
+                             "Restart both after changing the mode")
+        elif not same_settings:
+            out["detail"] = "The settings changed after the scheduler started. Restart it to use them"
+        return out
+
     @app.get("/api/status")
     def status():
         now = clock()
@@ -190,6 +208,7 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             "mode": cfg.execution.mode, "venue": venue, "now": now.isoformat(),
             "data_dir": data_dir_label(),
             "feed": feed_now(now),
+            "scheduler": scheduler_state(),
             "risk_service": risk_state(), "api": "OK",
         }
 
@@ -551,8 +570,13 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
                                  read_heartbeat(workdir) if name == "record" else None) if b]  # catch-up writes the top-level one
             return max(beats, key=lambda b: b.get("finished_at", "")) if beats else {}
         sessions = []
-        for s, t in cfg.markets.sessions_utc.items():
+        from ..core.timeutil import local_to_utc
+        from ..scheduler import data_slots
+        today = clock().date()
+        for s, t, tz in data_slots(cfg):
             n = {"asia_pacific": "global_factors", "europe": "fx", "us": "record", "overnight_review": "review"}[s]
+            if tz:                                                     # shown in UTC for today, so it moves with daylight saving
+                t = local_to_utc(today, t, tz).strftime("%H:%M")
             b = beat_for(n)
             sessions.append({"slot": s, "utc": t, "job": n, "last_run": b.get("finished_at"), "status": b.get("status", "NOT RUN"),
                              "detail": b.get("error") or b.get("reason")})

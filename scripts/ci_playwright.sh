@@ -9,7 +9,7 @@ rm -rf "$WORK" && mkdir -p "$WORK"
 "$PY" -m candleisgreen.demo --workdir "$WORK" > "$WORK/demo.log" 2>&1
 "$PY" -m candleisgreen.risk.service --port 8765 --state-dir "$WORK/risk" > "$WORK/risk.log" 2>&1 &
 RISK=$!
-"$PY" -m candleisgreen.api --workdir "$WORK" --risk-url http://127.0.0.1:8765 --port 8000 --mode manual_simulation > "$WORK/api.log" 2>&1 &
+"$PY" -m candleisgreen.api --workdir "$WORK" --risk-url http://127.0.0.1:8765 --port 8000 > "$WORK/api.log" 2>&1 &
 API=$!
 trap 'kill $RISK $API 2>/dev/null || true' EXIT
 for _ in $(seq 1 60); do

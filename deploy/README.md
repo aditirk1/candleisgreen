@@ -64,6 +64,9 @@ Then open http://127.0.0.1:8000. The top bar shows "Live data: var/live".
 | Coverage | `.venv/bin/python -m candleisgreen.jobs coverage --workdir var/live` |
 | Update after `git pull` | `sudo deploy/install.sh` |
 | Restart after editing keys | `sudo systemctl restart candleisgreen-risk candleisgreen-api candleisgreen-scheduler` |
+| Restart after changing the mode | Same command. The mode is `execution.mode` in `config/default.yaml`, and the website warns when the scheduler runs a different one |
+| Price history from 2016, once | `sudo -u $USER bash -c 'set -a; . /etc/candleisgreen/candleisgreen.env; .venv/bin/python -m candleisgreen.jobs backfill --workdir var/live'` |
+| Read-only paper account check | `sudo -u $USER bash -c 'set -a; . /etc/candleisgreen/candleisgreen.env; .venv/bin/python -m candleisgreen.broker.paper_check --workdir var/live'` |
 
 ## Backups
 

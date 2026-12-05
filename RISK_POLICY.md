@@ -135,13 +135,13 @@ Pre-open check (`candleisgreen/preopen.py`): before the execution window, buy pr
 | --- | --- | --- |
 | `research` | None | On |
 | `teaching` | None | On |
-| `manual_simulation` | Internal simulator after approval | On |
-| `auto_simulation` | Internal simulator inside coded limits | On, the config default |
+| `manual_simulation` | Internal simulator after approval | On, the config default |
+| `auto_simulation` | Internal simulator inside coded limits | On |
 | `broker_paper_approval` | Paper account after each approval | After the integration test passes |
 | `broker_paper_auto` | Paper account under per-strategy permission | After the integration test passes |
 | Live, any form | Real money | Not built. Not a valid config value |
 
-Switching modes never silently changes accounts, credentials or permissions.
+Switching modes never silently changes accounts, credentials or permissions. The mode is set in one place, `execution.mode` in `config/default.yaml`. The website, the scheduler and every job read that file, and no command-line flag overrides it. The scheduler records the mode it started with, and the website warns when the two differ. A broker paper mode also needs the read-only paper account check (`python -m candleisgreen.broker.paper_check`) to pass first.
 
 ## 8. Audit
 

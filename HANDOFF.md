@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Last updated: 2026-11-27. Working branch: `ux-redesign-intelligence`, draft pull request https://github.com/aditirk1/candleisgreen/pull/2, based on `spec-review-and-phase0` (draft pull request https://github.com/aditirk1/candleisgreen/pull/1).
+Last updated: 2026-12-05. Working branch: `ux-redesign-intelligence`, draft pull request https://github.com/aditirk1/candleisgreen/pull/2, based on `spec-review-and-phase0` (draft pull request https://github.com/aditirk1/candleisgreen/pull/1).
 
 ## Options, crypto, forex and futures (branch `multi-asset-research`, based on `ux-redesign-intelligence`)
 
@@ -18,6 +18,24 @@ Each asset class now records eight levels in `config/capabilities.yaml` (entries
 | 6. Live checks | Six live checks passed on 2026-11-28. Every run prints how many passed tests used live calls, real recorded responses, documented shapes with invented values, or offline logic | See `TEST_RESULTS.md` |
 
 Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA (need your credentials), CME (site did not answer), Kraken (license unconfirmed).
+
+### Trading jobs to the data-job standard, 2026-12-05
+
+| Change | Test |
+| --- | --- |
+| Execution and the pre-open check copy what they read (`data/snapshot.py`: instrument, issuer, cluster and completeness tables, plus close and volume for held and proposed names) into memory in one short read, then close the file. The price database stays free during quotes, the risk service, the broker and SEC checks. Superseded rows are left out of the copy | `tests/test_trading_jobs.py`: another process can write while execution fetches quotes. The copy reads the same as the file |
+| The decision first runs catch-up, so a session missing from the record is recorded before deciding. It fetches the risk limits before opening the database and holds it only for computing, waiting for a busy file like every other job | Same file |
+| One mode. `execution.mode` in `config/default.yaml` is the only setting, now `manual_simulation` (every order needs your approval). The website's `--mode` flag is gone from the code, Makefile, scripts and service file. The scheduler records its mode at start and in every job heartbeat. The website shows "Scheduler mode differs" when they disagree, and says when the settings changed after the scheduler started | Same file |
+| The US recording runs at 16:20 New York time (`sources.recorder.run_time_local`) all year. Before, it was fixed at 21:20 UTC, which is 17:20 New York time in summer, after the 16:30 decision | Same file, a July and a December day |
+| Read-only paper account check: `python -m candleisgreen.broker.paper_check --workdir var/live`. It reads the account, positions, open orders and clock on the paper host and nothing else. The wrapper it uses has only GET and only those four paths. It flags an account number that does not start with PA, a blocked account, and positions that differ from the journal | Documented-shape tests here, plus `test_alpaca_paper_account_read_only` in `tests/test_live_sources.py`, which needs your paper keys |
+
+Not yet run: the paper account check against your real account, because the keys are only on your computer. Run it with the commands under "Commands" below.
+
+### History backfill from 2016, 2026-12-05
+
+`jobs backfill --workdir var/live` fills daily bars and corporate actions from 2016-01-04 (`sources.alpaca.history_start`, the start of Alpaca's free history) up to the day before the first forward-recorded session. It is labeled SURVIVORSHIP-BIASED: it is built from today's asset list, so many companies that failed are missing. Backfilled days get completeness records with no asset-list snapshot, and Composite results on them cannot pass an evidence gate. The run goes in chunks of `backfill_symbols_per_chunk` (200) symbols per calendar year, fetches with the database closed, writes each chunk in one short open and records it, so an interrupted run resumes. Only exchanges in the consolidated feed are requested. `jobs coverage` shows the backfilled and forward ranges separately.
+
+Tested: `tests/test_backfill.py` (4): range and labels, resume after interruption ends with identical data, never earlier than the free history, request pacing. Not yet run on the real market: it takes several hours at the plan's 200 requests per minute.
 
 ### Always-on deployment, 2026-12-05
 
@@ -145,6 +163,19 @@ Executed after these fixes: full suite 417 passed and 8 skipped (live checks). L
 ```
 
 Both need only an internet connection. The app's Record latest and Read latest reports buttons do the same.
+
+Price history from 2016 (several hours, safe to stop and rerun):
+
+```
+.venv/bin/python -m candleisgreen.jobs backfill --workdir var/live
+```
+
+Read-only paper account check (needs the paper keys in the environment, sends no order):
+
+```
+.venv/bin/python -m candleisgreen.broker.paper_check --workdir var/live
+CANDLE_LIVE=1 .venv/bin/python -m pytest tests/test_live_sources.py -rA -k paper_account
+```
 
 ### Known flaws
 

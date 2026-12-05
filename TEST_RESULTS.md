@@ -15,6 +15,13 @@ uses invented values in a source's documented format and is not evidence the liv
 `.venv/bin/python -m pytest`: **412 passed, 8 skipped, 0 failed**.
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
 
+### Trading jobs and backfill, 2026-12-05
+
+Full suite **486 passed, 12 skipped, 0 failed**. Evidence line: live API calls 0 passed and 12 skipped, real recorded responses 6, documented shape with invented values 21, offline logic 459.
+New: `tests/test_trading_jobs.py`, 12 tests: execution leaves the database writable by another process while it fetches quotes, the memory copy matches the file and leaves out superseded rows, the decision records a missing session first, one mode with no `--mode` flag anywhere, the website reports a scheduler mode mismatch, order-job heartbeats carry the mode, the US recording at 20:20 UTC in July and 21:20 UTC in December, the paper check only reads (documented shapes with invented values), flags a non-paper account, refuses other paths and the live host, and says "Not run." without keys.
+`tests/test_backfill.py`, 4 tests. `tests/test_live_sources.py` gained `test_alpaca_paper_account_read_only`, skipped here because the paper keys are on Aditi's computer only.
+Frontend type check and build passed. Playwright browser checks passed.
+
 ### Deployment, 2026-12-05
 
 Full suite **470 passed, 11 skipped, 0 failed**. New: `tests/test_deploy.py`, 7 tests, including `systemd-analyze verify` on the rendered services. `deploy/install.sh` itself was only checked with `bash -n` and its dry-run mode: a real install needs a fresh Ubuntu 24.04 machine.

@@ -131,7 +131,7 @@ parameters:
   risk.hard_limits.execution_grade_feeds: {basis: safeguard, change_policy: "Aditi only. Delayed consolidated data may never be added (Q4)"}
   risk.loosening_delay_hours: {basis: safeguard, change_policy: Aditi only}
 
-  execution.mode: {basis: provisional, review: Starts in auto simulation. Broker paper modes need the integration test}
+  execution.mode: {basis: safeguard, change_policy: "Aditi approves. Restart the website and scheduler after a change", review: "The one mode setting. The website, scheduler and jobs all read it. Starts in manual simulation, so every order needs approval. Broker paper modes need the read-only account check first"}
   execution.live_trading_enabled: {basis: safeguard, change_policy: Must stay false. The loader rejects any other value}
   execution.simulator_starting_equity_usd: {basis: provisional, review: Paper account size}
   execution.order_type: {basis: safeguard, change_policy: "Aditi approves. Limit orders only (Q4)"}
@@ -217,7 +217,6 @@ parameters:
   markets.us_exchanges: {basis: safeguard, change_policy: "Aditi approves. Only these venues can hold direct instruments"}
   markets.sessions_utc.asia_pacific: {basis: provisional, review: "After the Asia-Pacific close. Global factor files update rarely, so the time matters little"}
   markets.sessions_utc.europe: {basis: provisional, review: "After the FRED H.10 release window. Revisit if rates arrive later"}
-  markets.sessions_utc.us: {basis: provisional, review: "After the 16:00 ET close plus the 15-minute free-data delay, before the 16:30 ET decision"}
   markets.sessions_utc.overnight_review: {basis: provisional, review: "After the US jobs, before Asia opens"}
   teaching.review_intervals_days: {basis: provisional, review: "A common Leitner ladder. Adjust from Aditi's measured recall"}
   teaching.crises: {basis: provisional, review: "Episode windows chosen around well-known market dates. Check each against index data once licensed data covers it"}

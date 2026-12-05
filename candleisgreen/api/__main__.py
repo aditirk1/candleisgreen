@@ -11,9 +11,6 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--workdir", default="var/demo")
 parser.add_argument("--risk-url", default="http://127.0.0.1:8765")
 parser.add_argument("--port", type=int, default=8000)
-parser.add_argument("--mode", default=None, help="operating mode shown and enforced, for example manual_simulation")
 args = parser.parse_args()
-cfg = load_config()
-if args.mode:
-    cfg = cfg.model_copy(update={"execution": cfg.execution.model_copy(update={"mode": args.mode})})
+cfg = load_config()                 # the mode is execution.mode in config/default.yaml, the same file the scheduler reads
 uvicorn.run(create_app(Path(args.workdir), args.risk_url, cfg), host="127.0.0.1", port=args.port, log_level="warning")

@@ -106,9 +106,10 @@ export function App() {
   const problems = status ? [
     status.risk_service.status !== "OK" ? `Risk service ${status.risk_service.status}` : null,
     status.feed.status !== "OK" ? `Feed ${status.feed.status}` : null,
+    status.scheduler && !status.scheduler.matches ? "Scheduler mode differs" : null,
     error ? "API error" : null,
   ].filter(Boolean) as string[] : [];
-  const health = status ? `Mode ${MODE_LABELS[status.mode] ?? status.mode}. Feed ${status.feed.status}${status.feed.reason ? `, ${status.feed.reason}` : ""}. Risk service ${status.risk_service.status}. API ${error ? "ERROR" : status.api}.` : "";
+  const health = status ? `Mode ${MODE_LABELS[status.mode] ?? status.mode}. Feed ${status.feed.status}${status.feed.reason ? `, ${status.feed.reason}` : ""}. Risk service ${status.risk_service.status}.${status.scheduler?.detail ? ` ${status.scheduler.detail}.` : ""} API ${error ? "ERROR" : status.api}.` : "";
   const dest = DESTS.find((d) => d.id === destOf(screen))!;
 
   return (

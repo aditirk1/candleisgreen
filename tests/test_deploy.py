@@ -84,7 +84,7 @@ def test_services_run_only_data_jobs_on_localhost_with_secrets_outside_the_repo(
     assert set(texts) == {"candleisgreen-risk.service", "candleisgreen-api.service", "candleisgreen-scheduler.service",
                           "candleisgreen-backup.service", "candleisgreen-backup.timer"}
     assert "--data-only" in texts["candleisgreen-scheduler.service"]
-    assert "--mode manual_simulation" in texts["candleisgreen-api.service"] and "--host" not in texts["candleisgreen-api.service"]
+    assert "--mode" not in texts["candleisgreen-api.service"] and "--host" not in texts["candleisgreen-api.service"]
     for name, t in texts.items():
         assert "@" not in t.replace("@.", "")                                       # every placeholder filled
         if name.endswith(".service"):
