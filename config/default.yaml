@@ -184,6 +184,12 @@ sources:
     # URLs over 8 KB with HTTP 414. Symbol lists are split so no request goes over this.
     max_url_length: 4000
     page_token_reserve: 512
+    # Requests are paced under the free plan's limit of 200 historical requests a minute.
+    max_requests_per_minute: 190
+    # Free consolidated daily history starts here. Backfills begin no earlier.
+    history_start: "2016-01-04"
+    # Symbols per backfill chunk. Each chunk is one batch of symbols for one calendar year.
+    backfill_symbols_per_chunk: 200
     request_timeout_seconds: 30
     max_retries: 3
   recorder:

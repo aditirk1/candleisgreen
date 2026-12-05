@@ -12,6 +12,7 @@ cloud run is missing. No artificial load is generated to avoid Oracle's idle rul
     python -m candleisgreen.jobs coverage --workdir var/live   # why symbols have no bar, per session
     python -m candleisgreen.jobs repair --workdir var/live     # re-request unexplained gaps now
     python -m candleisgreen.jobs backup --workdir var/live --to /var/backups/candleisgreen
+    python -m candleisgreen.jobs backfill --workdir var/live   # history from 2016, survivorship-biased, resumable
 """
 from __future__ import annotations
 
@@ -159,8 +160,11 @@ def run(job: str, workdir: Path, fake: bool, now: Optional[datetime] = None, cfg
         with _Db(workdir, cfg, read_only=(job == "coverage") and (workdir / "pit.duckdb").exists()) as (store, master):
             corrected = {} if job == "coverage" else fix_early_closes(store, cfg, now)
             if job == "coverage":
-                return {"ran": True, "sessions": [c.__dict__ | {"session_date": c.session_date.isoformat()}
-                                                  for c in coverage.report(store, master, cfg)]}
+                from .data.backfill import history_summary
+                forward = [c for c in coverage.report(store, master, cfg)
+                           if any(r["asset_list_snapshot_taken"] for r in master.completeness(c.session_date))]
+                return {"ran": True, "history": history_summary(store.connection),
+                        "sessions": [c.__dict__ | {"session_date": c.session_date.isoformat()} for c in forward]}
             recorded = master.recorded_dates()
         if job == "fix-early-closes":
             write_heartbeat(workdir / "heartbeats" / "corrections", job, "ok", now, {"corrected": corrected})
@@ -212,12 +216,26 @@ def coverage_text(sessions: list[dict]) -> str:
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="CandleIsGreen scheduled jobs. Paper only.")
-    parser.add_argument("job", choices=["record", "catch-up", "fallback", "heartbeat", "fix-early-closes", "coverage", "repair", "backup"])
+    parser.add_argument("job", choices=["record", "catch-up", "fallback", "heartbeat", "fix-early-closes", "coverage", "repair", "backup", "backfill"])
+    parser.add_argument("--start", default=None, help="backfill: first date, no earlier than the free history start (2016-01-04)")
     parser.add_argument("--to", default=None, help="backup: the folder that receives dated backups")
     parser.add_argument("--workdir", default="var/live")
     parser.add_argument("--fake", action="store_true", help="use the offline synthetic market")
     args = parser.parse_args(argv)
     from .data.pit_store import DatabaseBusyError
+    if args.job == "backfill":
+        from .data import backfill
+        cfg = load_config()
+        now = utc_now()
+        try:
+            out = backfill.run(_data(cfg, args.fake, now), lambda: _Db(Path(args.workdir), cfg), cfg, now,
+                               start=date.fromisoformat(args.start) if args.start else None,
+                               last_collectable=last_collectable_session(now, cfg), progress=lambda m: print(m, flush=True))
+        except DatabaseBusyError as exc:
+            print(f"Not run. {exc}.", file=sys.stderr)
+            return 2
+        print(json.dumps(out))
+        return 0
     if args.job == "backup":
         from .backup import backup
         if not args.to:
@@ -235,6 +253,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(f"Not run. {exc}.", file=sys.stderr)
         return 2
     if args.job == "coverage":
+        h = out.get("history") or {}
+        if h.get("backfilled_from"):
+            print(f"History {h['backfilled_from']} to {h['backfilled_to']}: backfilled, {h['backfill_label']}, research only.")
+        if h.get("forward_from"):
+            print(f"Forward record from {h['forward_from']}: recorded each session with an asset-list snapshot.\n")
         print(coverage_text(out["sessions"]))
         return 0
     print(json.dumps(out, default=str))

@@ -175,7 +175,10 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
         rows = coverage_rows(sessions)
         if rows is None:
             return {"status": "NOT AVAILABLE", "reason": "price database busy", "sessions": []}
-        return {"status": "OK", "sessions": [r.__dict__ | {"session_date": r.session_date.isoformat(), "unexplained": r.unexplained[:50]} for r in rows],
+        from ..data.backfill import history_summary
+        history = with_store(lambda store, master: history_summary(store.connection)) or {}
+        return {"status": "OK", "history": history,
+                "sessions": [r.__dict__ | {"session_date": r.session_date.isoformat(), "unexplained": r.unexplained[:50]} for r in rows],
                 "policy": "Missing bars are explained in order: outside the consolidated feed, not tradable, new listing, no trading "
                           f"in the last {cfg.sources.recorder.coverage_lookback_sessions} sessions. Others are re-requested up to "
                           f"{cfg.sources.recorder.repair_max_attempts} times"}

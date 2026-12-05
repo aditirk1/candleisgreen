@@ -234,6 +234,9 @@ class AlpacaSourceConfig(_Section):
     symbols_per_request: int = Field(gt=0)
     max_url_length: int = Field(gt=200)
     page_token_reserve: int = Field(ge=0)
+    max_requests_per_minute: float = Field(gt=0)
+    history_start: date
+    backfill_symbols_per_chunk: int = Field(gt=0)
     request_timeout_seconds: float = Field(gt=0)
     max_retries: int = Field(ge=0)
 

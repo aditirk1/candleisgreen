@@ -103,6 +103,15 @@ class HttpTransport:
         self.secret = os.environ.get("APCA_API_SECRET_KEY")
         if not self.key_id or not self.secret:
             raise MissingCredentialsError("set APCA_API_KEY_ID and APCA_API_SECRET_KEY (paper keys) in the environment")
+        self.min_gap = 60.0 / cfg.max_requests_per_minute
+        self.last = 0.0
+
+    def _pace(self) -> None:
+        """Keep requests under the plan's per-minute limit, so long jobs never run into it."""
+        wait = self.min_gap - (time.monotonic() - self.last)
+        if wait > 0:
+            time.sleep(wait)
+        self.last = time.monotonic()
 
     def get(self, base_url: str, path: str, params: dict[str, Any]) -> Any:
         url = build_url(base_url, path, params)
@@ -111,6 +120,7 @@ class HttpTransport:
         headers = {"APCA-API-KEY-ID": self.key_id, "APCA-API-SECRET-KEY": self.secret, "Accept": "application/json"}
         delay = 1.0
         for attempt in range(self.cfg.max_retries + 1):
+            self._pace()
             request = urllib.request.Request(url, headers=headers)
             try:
                 with urllib.request.urlopen(request, timeout=self.cfg.request_timeout_seconds) as response:
