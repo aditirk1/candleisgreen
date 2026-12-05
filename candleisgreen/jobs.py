@@ -11,6 +11,7 @@ cloud run is missing. No artificial load is generated to avoid Oracle's idle rul
     python -m candleisgreen.jobs fix-early-closes --workdir var/live
     python -m candleisgreen.jobs coverage --workdir var/live   # why symbols have no bar, per session
     python -m candleisgreen.jobs repair --workdir var/live     # re-request unexplained gaps now
+    python -m candleisgreen.jobs backup --workdir var/live --to /var/backups/candleisgreen
 """
 from __future__ import annotations
 
@@ -211,11 +212,23 @@ def coverage_text(sessions: list[dict]) -> str:
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="CandleIsGreen scheduled jobs. Paper only.")
-    parser.add_argument("job", choices=["record", "catch-up", "fallback", "heartbeat", "fix-early-closes", "coverage", "repair"])
+    parser.add_argument("job", choices=["record", "catch-up", "fallback", "heartbeat", "fix-early-closes", "coverage", "repair", "backup"])
+    parser.add_argument("--to", default=None, help="backup: the folder that receives dated backups")
     parser.add_argument("--workdir", default="var/live")
     parser.add_argument("--fake", action="store_true", help="use the offline synthetic market")
     args = parser.parse_args(argv)
     from .data.pit_store import DatabaseBusyError
+    if args.job == "backup":
+        from .backup import backup
+        if not args.to:
+            print("Not run. Give a destination with --to", file=sys.stderr)
+            return 2
+        try:
+            print(json.dumps(backup(Path(args.workdir), Path(args.to), load_config(), utc_now())))
+        except DatabaseBusyError as exc:
+            print(f"Not run. {exc}.", file=sys.stderr)
+            return 2
+        return 0
     try:
         out = run(args.job, Path(args.workdir), args.fake)
     except DatabaseBusyError as exc:

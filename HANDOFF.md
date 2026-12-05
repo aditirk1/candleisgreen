@@ -19,6 +19,12 @@ Each asset class now records eight levels in `config/capabilities.yaml` (entries
 
 Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA (need your credentials), CME (site did not answer), Kraken (license unconfirmed).
 
+### Always-on deployment, 2026-12-05
+
+`deploy/` runs the system without the Mac: `deploy/install.sh` (Ubuntu 24.04) installs the risk service, the API with the website (127.0.0.1 only, reached by SSH tunnel), the data-only scheduler and a daily backup as systemd services that start on boot and restart on failure. Secrets go in `/etc/candleisgreen/candleisgreen.env` (root only). `deploy/README.md` compares hosts: a small computer at home (recommended), the Google Cloud e2-micro free tier (works, small, check the first bill for an external IPv4 charge), and Oracle Always Free (not recommended: it reclaims machines idle under 20% CPU, network and memory for 7 days). `jobs backup` makes consistent copies while the system runs and keeps the newest 7.
+
+Tested: `tests/test_deploy.py` (7): backups are complete, restorable, rotate, wait for a running writer and never count a partial copy. The rendered services pass `systemd-analyze verify`, run only data jobs, keep the website on 127.0.0.1 and read secrets from outside the repository. Not tested: a real install on a fresh machine, which needs one.
+
 ### Database lock while make live runs, 2026-12-05
 
 `jobs coverage` failed on Aditi's computer with "Could not set lock on file pit.duckdb ... PID 12975". DuckDB lets one process write a database file, and while it writes no other process can open it, not even to read. Jobs opened the database at the start and held it through minutes of network fetching, so the coverage command, the website's reads, and even a scheduled write could fail if they met.
@@ -121,7 +127,7 @@ Executed after these fixes: full suite 417 passed and 8 skipped (live checks). L
 - Shared: `markets/store.py` (point-in-time store, separate from stocks), `sources/public_http.py` (read-only, host allowlist), `markets/service.py` (recording jobs), `api/assets.py` (routes), registry and API tests in `tests/test_asset_levels.py` (6).
 - Live checks in `tests/test_live_sources.py`, skipped unless `CANDLE_LIVE=1`. Crypto and CFTC passed on 2026-11-28. Options and OANDA wait for credentials.
 
-`make ci`: 463 passed, 11 skipped (the live checks). Playwright: 125 checks passed, including Focus-mode guards on every asset class view.
+`make ci`: 470 passed, 11 skipped (the live checks). Playwright: 125 checks passed, including Focus-mode guards on every asset class view.
 
 ### Waiting on you
 

@@ -198,6 +198,8 @@ sources:
     repair_window_sessions: 10
     # One process can write the price database at a time. Jobs and commands wait this long for it.
     db_lock_wait_seconds: 300
+    # Daily backups of the data directory kept on the server. Copy them off the server too.
+    backup_keep: 7
   sec:
     data_base_url: https://data.sec.gov
     tickers_url: https://www.sec.gov/files/company_tickers.json

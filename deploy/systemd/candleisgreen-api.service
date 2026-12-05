@@ -1,0 +1,17 @@
+[Unit]
+Description=CandleIsGreen workstation API and website, on 127.0.0.1 only
+After=network-online.target candleisgreen-risk.service
+Wants=network-online.target candleisgreen-risk.service
+
+[Service]
+User=@USER@
+WorkingDirectory=@DIR@
+EnvironmentFile=/etc/candleisgreen/candleisgreen.env
+ExecStart=@DIR@/.venv/bin/python -m candleisgreen.api --workdir var/live --risk-url http://127.0.0.1:8765 --port 8000 --mode manual_simulation
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

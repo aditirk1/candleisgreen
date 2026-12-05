@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-12-05, **463 passed, 11 skipped, 0 failed** on Python 3.13. The 11 skipped are live source checks. The 8 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-12-05, **470 passed, 11 skipped, 0 failed** on Python 3.13. The 11 skipped are live source checks. The 8 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 
@@ -14,6 +14,10 @@ uses invented values in a source's documented format and is not evidence the liv
 
 `.venv/bin/python -m pytest`: **412 passed, 8 skipped, 0 failed**.
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
+
+### Deployment, 2026-12-05
+
+Full suite **470 passed, 11 skipped, 0 failed**. New: `tests/test_deploy.py`, 7 tests, including `systemd-analyze verify` on the rendered services. `deploy/install.sh` itself was only checked with `bash -n` and its dry-run mode: a real install needs a fresh Ubuntu 24.04 machine.
 
 ### Database locking, 2026-12-05
 
