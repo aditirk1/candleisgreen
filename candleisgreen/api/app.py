@@ -22,7 +22,7 @@ from ..core.timeutil import utc_now
 from ..data.pit_store import PointInTimeStore
 from ..earnings import consensus_label, scorecard
 from ..execution_quality import by_window
-from ..jobs import heartbeat_stale, read_heartbeat
+from ..jobs import read_heartbeat
 from ..journal import Journal
 from ..research.registry import ResearchRegistry
 from ..reasoning import explain
@@ -141,15 +141,74 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             r["weight"] = (r["market_value"] / equity) if r["market_value"] is not None and equity else None
         return {"cash": cash, "invested": value, "equity": equity, "positions": rows}
 
+    def data_dir_label():
+        """Which data directory this API serves, so demo and live are never confused."""
+        try:
+            shown = str(workdir.resolve().relative_to(Path.cwd().resolve()))
+        except ValueError:
+            shown = str(workdir)
+        return {"path": shown, "kind": "demo" if workdir.name == "demo" else ("live" if workdir.name == "live" else "other")}
+
+    def feed_now(now):
+        from ..jobs import feed_status
+        got = with_store(lambda store, master: ("read", master.last_complete_session()))
+        return feed_status(workdir, now, cfg, got[1] if got else None, known=got is not None)
+
+    def coverage_rows(sessions: int = 10):
+        from ..data import coverage as cov
+        return with_store(lambda store, master: cov.report(store, master, cfg, sessions))
+
+    def coverage_health():
+        rows = coverage_rows(5)
+        if rows is None:
+            return {"part": "Price coverage", "status": "NOT AVAILABLE", "detail": "price database busy"}
+        if not rows:
+            return {"part": "Price coverage", "status": "NOT RUN", "detail": "no session recorded"}
+        bad = [r for r in rows if r.state == "incomplete"]
+        last = rows[-1]
+        detail = f"{last.session_date}: {last.received} of {last.expected} symbols have a bar, {last.missing} explained or pending"
+        return {"part": "Price coverage", "status": "INCOMPLETE" if bad else "OK",
+                "detail": (f"{len(bad)} recent sessions have unexplained gaps waiting for a repair. " if bad else "") + detail}
+
+    @app.get("/api/coverage")
+    def coverage_view(sessions: int = 10):
+        rows = coverage_rows(sessions)
+        if rows is None:
+            return {"status": "NOT AVAILABLE", "reason": "price database busy", "sessions": []}
+        from ..data.backfill import history_summary
+        history = with_store(lambda store, master: history_summary(store.connection)) or {}
+        return {"status": "OK", "history": history,
+                "sessions": [r.__dict__ | {"session_date": r.session_date.isoformat(), "unexplained": r.unexplained[:50]} for r in rows],
+                "policy": "Missing bars are explained in order: outside the consolidated feed, not tradable, new listing, no trading "
+                          f"in the last {cfg.sources.recorder.coverage_lookback_sessions} sessions. Others are re-requested up to "
+                          f"{cfg.sources.recorder.repair_max_attempts} times"}
+
+    def scheduler_state() -> dict:
+        """The mode the scheduler started with, against the mode this website enforces. Both read the same
+        settings file, so they differ only when the file changed and one of them was not restarted."""
+        from ..jobs import read_heartbeat
+        b = read_heartbeat(workdir / "heartbeats" / "scheduler")
+        if not b:
+            return {"status": "NOT RUN", "mode": None, "matches": True}
+        same_mode = b.get("mode") == cfg.execution.mode
+        same_settings = b.get("config_hash") == cfg.config_hash
+        out = {"status": "OK" if same_mode else "MODE MISMATCH", "mode": b.get("mode"), "data_only": b.get("data_only"),
+               "started_at": b.get("finished_at"), "matches": same_mode, "same_settings": same_settings}
+        if not same_mode:
+            out["detail"] = (f"The scheduler runs in {b.get('mode')} and this website in {cfg.execution.mode}. "
+                             "Restart both after changing the mode")
+        elif not same_settings:
+            out["detail"] = "The settings changed after the scheduler started. Restart it to use them"
+        return out
+
     @app.get("/api/status")
     def status():
         now = clock()
-        beat = read_heartbeat(workdir)
-        stale = heartbeat_stale(workdir, now, cfg.sources.recorder.heartbeat_max_age_hours)
         return {
             "mode": cfg.execution.mode, "venue": venue, "now": now.isoformat(),
-            "feed": {"status": "STALE" if stale else "OK", "last_run": beat.get("finished_at") if beat else None,
-                     "job": beat.get("job") if beat else None},
+            "data_dir": data_dir_label(),
+            "feed": feed_now(now),
+            "scheduler": scheduler_state(),
             "risk_service": risk_state(), "api": "OK",
         }
 
@@ -164,8 +223,9 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
         alerts = []
         for p in journal.proposals(status="blocked")[-20:]:
             alerts.append({"symbol": p.symbol, "event": "order blocked", "detail": p.reason.split("\n")[0], "time": p.updated_at})
-        if heartbeat_stale(workdir, clock(), cfg.sources.recorder.heartbeat_max_age_hours):
-            alerts.insert(0, {"symbol": "", "event": "data job missed its schedule", "detail": "feed STALE", "time": clock().isoformat()})
+        feed = feed_now(clock())
+        if feed["status"] != "OK":
+            alerts.insert(0, {"symbol": "", "event": "price data is behind", "detail": feed["reason"], "time": clock().isoformat()})
         def cluster_alert(store, master):
             from ..clusters import UNSTABLE, latest_run
             last = latest_run(store.connection)
@@ -242,7 +302,8 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
                               "text": f"Loss since the last decision is {loss:.2%}, the stop is {stop:.2%}", "screen": "rules"})
         health = [
             {"part": "Risk service", "status": rs.get("status"), "detail": "kill switch on" if rs.get("kill_switch") else "kill switch off"},
-            {"part": "Price data job", "status": st["feed"]["status"], "detail": f"last run {st['feed']['last_run'] or 'never'}"},
+            {"part": "Price data job", "status": st["feed"]["status"], "detail": st["feed"]["reason"]},
+            coverage_health(),
             {"part": "Reconciliation", "status": {True: "OK", False: "MISMATCH", None: "NOT RUN"}[journal.last_reconciliation()], "detail": "broker against journal"},
             {"part": "Workstation API", "status": "OK", "detail": f"config {cfg.config_version}"},
         ]
@@ -504,10 +565,21 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
                           "usd_per_unit": table.usd_per_unit(cur, days[-1]) if days else None})
         evidence_path = workdir / "global" / "momentum_by_market.json"
         evidence = _json.loads(evidence_path.read_text()) if evidence_path.exists() else []
-        sessions = [{"slot": s, "utc": t, "last_run": (read_heartbeat(workdir / "heartbeats" / n) or {}).get("finished_at"),
-                     "status": (read_heartbeat(workdir / "heartbeats" / n) or {}).get("status", "NOT RUN"), "job": n}
-                    for s, t in cfg.markets.sessions_utc.items() for n in [{"asia_pacific": "global_factors", "europe": "fx",
-                                                                             "us": "record", "overnight_review": "review"}[s]]]
+        def beat_for(name):
+            beats = [b for b in (read_heartbeat(workdir / "heartbeats" / name),
+                                 read_heartbeat(workdir) if name == "record" else None) if b]  # catch-up writes the top-level one
+            return max(beats, key=lambda b: b.get("finished_at", "")) if beats else {}
+        sessions = []
+        from ..core.timeutil import local_to_utc
+        from ..scheduler import data_slots
+        today = clock().date()
+        for s, t, tz in data_slots(cfg):
+            n = {"asia_pacific": "global_factors", "europe": "fx", "us": "record", "overnight_review": "review"}[s]
+            if tz:                                                     # shown in UTC for today, so it moves with daylight saving
+                t = local_to_utc(today, t, tz).strftime("%H:%M")
+            b = beat_for(n)
+            sessions.append({"slot": s, "utc": t, "job": n, "last_run": b.get("finished_at"), "status": b.get("status", "NOT RUN"),
+                             "detail": b.get("error") or b.get("reason")})
         caps = load_capabilities()
         entitlements = [{"capability": k, "status": v.status.value, "label": v.label} for k, v in caps.capabilities.items()]
         rules_path = Path(__file__).resolve().parents[2] / "config" / "markets.yaml"
@@ -972,6 +1044,9 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             return {"kill_switch": risk.set_kill_switch(body.engaged, USER)}
         except Exception as exc:
             raise HTTPException(503, f"risk service did not confirm ({type(exc).__name__})")
+
+    from . import assets as assets_api
+    app.include_router(assets_api.build(workdir, cfg, clock))
 
     if (UI_DIST / "index.html").exists():
         app.mount("/assets", StaticFiles(directory=UI_DIST / "assets"), name="assets")

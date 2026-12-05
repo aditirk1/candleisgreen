@@ -131,7 +131,7 @@ parameters:
   risk.hard_limits.execution_grade_feeds: {basis: safeguard, change_policy: "Aditi only. Delayed consolidated data may never be added (Q4)"}
   risk.loosening_delay_hours: {basis: safeguard, change_policy: Aditi only}
 
-  execution.mode: {basis: provisional, review: Starts in auto simulation. Broker paper modes need the integration test}
+  execution.mode: {basis: safeguard, change_policy: "Aditi approves. Restart the website and scheduler after a change", review: "The one mode setting. The website, scheduler and jobs all read it. Starts in manual simulation, so every order needs approval. Broker paper modes need the read-only account check first"}
   execution.live_trading_enabled: {basis: safeguard, change_policy: Must stay false. The loader rejects any other value}
   execution.simulator_starting_equity_usd: {basis: provisional, review: Paper account size}
   execution.order_type: {basis: safeguard, change_policy: "Aditi approves. Limit orders only (Q4)"}
@@ -143,9 +143,19 @@ parameters:
   sources.alpaca.bars_feed: {basis: provisional, review: Consolidated history for end-of-day bars. IEX if SIP access changes}
   sources.alpaca.sip_delay_minutes: {basis: external_fact, source: "Alpaca free plan: historical SIP data must end at least 15 minutes in the past, https://docs.alpaca.markets/docs/market-data-faq", as_of: "2026-11-17"}
   sources.alpaca.adjustment: {basis: safeguard, change_policy: Aditi approves. Raw bars plus stored corporate actions keep adjustments reproducible}
+  sources.alpaca.max_requests_per_minute: {basis: safeguard, change_policy: "Aditi approves. Alpaca's Basic plan allows 200 historical requests a minute (docs.alpaca.markets about-market-data-api, read 2026-11-28)"}
+  sources.alpaca.history_start: {basis: external_fact, source: "Alpaca free plan consolidated daily history begins in 2016 (docs.alpaca.markets historical stock data). First trading day 2016-01-04", as_of: "2026-12-05"}
+  sources.alpaca.backfill_symbols_per_chunk: {basis: provisional, review: Memory per chunk is about this many symbols times 252 bars. Revisit on a small server}
+  sources.alpaca.max_url_length: {basis: provisional, review: "Alpaca does not document a URL limit. A 414 appeared on 2026-11-28 with one URL holding every symbol. Revisit if a 414 recurs"}
+  sources.alpaca.page_token_reserve: {basis: provisional, review: Room for a page token in each URL. Revisit if a token near this length is seen}
   sources.alpaca.symbols_per_request: {basis: provisional, review: Batch size for bar requests}
   sources.alpaca.request_timeout_seconds: {basis: provisional, review: Network setting}
   sources.alpaca.max_retries: {basis: provisional, review: Network setting}
+  sources.recorder.db_lock_wait_seconds: {basis: provisional, review: "Writes are held for seconds now that fetching happens before writing. Revisit if waits time out"}
+  sources.recorder.backup_keep: {basis: provisional, review: Revisit with disk space on the server and how far back a restore is ever needed}
+  sources.recorder.coverage_lookback_sessions: {basis: provisional, review: Revisit with measured gaps between trades for thinly traded listings}
+  sources.recorder.repair_max_attempts: {basis: provisional, review: Revisit with how often a second request finds a bar the first missed}
+  sources.recorder.repair_window_sessions: {basis: provisional, review: Revisit with how late missing bars appear at the source}
   sources.recorder.run_time_local: {basis: provisional, review: After the close plus the SIP delay and before the 16:30 decision}
   sources.recorder.close_time_local: {basis: external_fact, source: "Regular US equity session close. Early closes end sooner, so this is conservative for first_usable_at", as_of: "2026-11-24"}
   sources.recorder.heartbeat_max_age_hours: {basis: provisional, review: Age after which the local fallback runs the job}
@@ -159,6 +169,7 @@ parameters:
   sizing.max_short_names: {basis: provisional, review: "Starting cap on short candidates. Revisit with measured borrow availability and short-side results"}
   sizing.min_trade_value_usd: {basis: provisional, review: Skips trades too small to matter}
 
+  sources.sec.max_issuers_per_run: {basis: provisional, review: "Two requests per issuer at the 10 per second fair-access limit. Revisit with the size of the recorded universe"}
   sources.sec.data_base_url: {basis: external_fact, source: "SEC EDGAR APIs, https://www.sec.gov/search-filings/edgar-application-programming-interfaces", as_of: "2026-11-24"}
   sources.sec.tickers_url: {basis: external_fact, source: SEC company ticker file, as_of: "2026-11-24"}
   sources.sec.archives_base_url: {basis: external_fact, source: SEC EDGAR archive paths, as_of: "2026-11-24"}
@@ -206,7 +217,54 @@ parameters:
   markets.us_exchanges: {basis: safeguard, change_policy: "Aditi approves. Only these venues can hold direct instruments"}
   markets.sessions_utc.asia_pacific: {basis: provisional, review: "After the Asia-Pacific close. Global factor files update rarely, so the time matters little"}
   markets.sessions_utc.europe: {basis: provisional, review: "After the FRED H.10 release window. Revisit if rates arrive later"}
-  markets.sessions_utc.us: {basis: provisional, review: "After the 16:00 ET close plus the 15-minute free-data delay, before the 16:30 ET decision"}
   markets.sessions_utc.overnight_review: {basis: provisional, review: "After the US jobs, before Asia opens"}
   teaching.review_intervals_days: {basis: provisional, review: "A common Leitner ladder. Adjust from Aditi's measured recall"}
   teaching.crises: {basis: provisional, review: "Episode windows chosen around well-known market dates. Check each against index data once licensed data covers it"}
+
+  assets.options.feed: {basis: external_fact, source: "Alpaca market data plans: Basic (free) gets the Indicative Pricing Feed for options, OPRA needs Algo Trader Plus (https://docs.alpaca.markets/docs/about-market-data-api)", as_of: "2026-11-28"}
+  assets.options.history_start: {basis: external_fact, source: "https://docs.alpaca.markets/docs/historical-option-data: historical option data since February 2024", as_of: "2026-11-28"}
+  assets.options.history_end_delay_minutes: {basis: external_fact, source: "https://docs.alpaca.markets/docs/about-market-data-api: Basic historical access excludes the latest 15 minutes", as_of: "2026-11-28"}
+  assets.options.contract_multiplier: {basis: external_fact, source: "https://docs.alpaca.markets/reference/get-options-contracts: multiplier is always 100 for standard contracts", as_of: "2026-11-28"}
+  assets.options.auto_exercise_threshold_usd: {basis: external_fact, source: "https://docs.alpaca.markets/docs/options-trading: contracts in the money by at least 0.01 are exercised at expiry without an instruction", as_of: "2026-11-28"}
+  assets.options.expiry_day_cutoff_local: {basis: external_fact, source: "https://docs.alpaca.markets/docs/options-trading-overview: no new opening orders from 3:30 pm on expiry day", as_of: "2026-11-28"}
+  assets.options.risk.max_premium_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+  assets.options.risk.max_total_premium_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+  assets.options.risk.max_loss_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+  assets.options.risk.min_days_to_expiry: {basis: provisional, review: Revisit with measured assignment and pin risk in the options simulator}
+  assets.options.risk.max_spread_pct_of_mid: {basis: provisional, review: "Indicative quotes are not executable. Revisit only with measured fills, which the free plan cannot give"}
+  assets.options.risk.min_open_interest: {basis: provisional, review: Revisit with measured spreads by open interest bucket}
+  assets.options.risk.allow_uncovered_short_calls: {basis: safeguard, change_policy: Aditi approves. Unlimited loss}
+  assets.options.risk.allow_uncovered_short_puts: {basis: safeguard, change_policy: Aditi approves}
+  assets.options.risk.require_cash_for_early_assignment: {basis: safeguard, change_policy: "Aditi approves. Nothing is borrowed to trade, and early assignment happens without notice"}
+
+  assets.crypto.location: {basis: provisional, review: "Alpaca US book. Compare with the Kraken locations once Kraken's terms are confirmed"}
+  assets.crypto.symbols: {basis: provisional, review: Research list. Revisit with measured spreads and depth per pair}
+  assets.crypto.history_start: {basis: external_fact, source: "Live read of BTC/USD daily bars from data.alpaca.markets v1beta3, first bar 2021-01-01", as_of: "2026-11-28"}
+  assets.crypto.day_boundary_utc: {basis: external_fact, source: "Live read: Alpaca daily crypto bars are stamped 00:00 UTC", as_of: "2026-11-28"}
+  assets.crypto.fee_tiers: {basis: external_fact, source: "https://docs.alpaca.markets/docs/crypto-trading fee table, maker and taker bps by 30-day volume", as_of: "2026-11-28"}
+  assets.crypto.max_order_notional_usd: {basis: external_fact, source: "https://docs.alpaca.markets/docs/crypto-trading: an order must not exceed 200k USD notional", as_of: "2026-11-28"}
+  assets.crypto.risk.max_position_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+  assets.crypto.risk.max_total_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+  assets.crypto.risk.max_spread_bps: {basis: provisional, review: Revisit with measured spreads on the Alpaca book}
+  assets.crypto.risk.min_book_depth_usd: {basis: provisional, review: Revisit with measured depth on the Alpaca book}
+  assets.crypto.risk.max_book_age_seconds: {basis: safeguard, change_policy: "Aditi approves. Matches the stock quote age limit"}
+  assets.crypto.risk.max_clock_skew_seconds: {basis: safeguard, change_policy: Aditi approves. A book stamped further in the future than this is refused}
+
+  assets.forex.practice_rest_url: {basis: external_fact, source: "https://developer.oanda.com/rest-live-v20/development-guide/ API URLs table, fxTrade Practice", as_of: "2026-11-28"}
+  assets.forex.instruments: {basis: provisional, review: Major pairs only. Revisit with measured practice spreads}
+  assets.forex.granularity: {basis: provisional, review: Daily first. Intraday only after daily research is checked}
+  assets.forex.daily_alignment_hour: {basis: external_fact, source: "https://developer.oanda.com/rest-live-v20/pricing-ep/ candles dailyAlignment default 17", as_of: "2026-11-28"}
+  assets.forex.alignment_timezone: {basis: external_fact, source: "https://developer.oanda.com/rest-live-v20/pricing-ep/ candles alignmentTimezone default America/New_York", as_of: "2026-11-28"}
+  assets.forex.max_candles_per_request: {basis: external_fact, source: "https://developer.oanda.com/rest-live-v20/pricing-ep/ candles count maximum 5000", as_of: "2026-11-28"}
+  assets.forex.risk.max_notional_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+  assets.forex.risk.max_gross_leverage: {basis: safeguard, change_policy: Aditi approves. Nothing is borrowed to trade}
+  assets.forex.risk.max_spread_pips: {basis: provisional, review: Revisit with measured OANDA practice spreads by hour}
+
+  assets.futures.cot_release_weekday_offset_days: {basis: external_fact, source: "https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm: published Friday using the preceding Tuesday's data", as_of: "2026-11-28"}
+  assets.futures.cot_release_time_local: {basis: external_fact, source: "https://www.cftc.gov/MarketReports/CommitmentsofTraders/ReleaseSchedule/index.htm: released at 3:30 p.m. Eastern", as_of: "2026-11-28"}
+  assets.futures.cot_conservative_usable_days: {basis: safeguard, change_policy: "Aditi approves. Holidays delay a release by one or two days, so history counts from the following Monday"}
+  assets.futures.cot_percentile_window_weeks: {basis: provisional, review: Three years of weekly reports. Any test of positioning varies it and counts each variant}
+  assets.futures.roll_business_days_before_last_trade: {basis: provisional, review: Revisit with open interest migration once settlement data is available}
+  assets.futures.continuous_method: {basis: provisional, review: Back-adjusted series keep returns right and levels wrong. Ratio adjustment is the alternative}
+  assets.futures.risk.max_margin_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+  assets.futures.risk.max_notional_pct_equity: {basis: safeguard, change_policy: Aditi approves}

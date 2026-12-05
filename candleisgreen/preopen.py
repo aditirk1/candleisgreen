@@ -89,7 +89,6 @@ def scheduled(now: datetime, workdir, cfg, fake: bool, assets_source=None, sec_c
     from .calendars import is_trading_day
     from .core.audit import AuditLog
     from .core.timeutil import local_to_utc
-    from .data.pit_store import PointInTimeStore
     from zoneinfo import ZoneInfo
 
     workdir = Path(workdir)
@@ -101,9 +100,11 @@ def scheduled(now: datetime, workdir, cfg, fake: bool, assets_source=None, sec_c
     audit = AuditLog(workdir / "audit.sqlite")
     journal = Journal(workdir / "journal.sqlite", audit, cfg.execution.simulator_starting_equity_usd,
                       f"config:{cfg.config_version}:{cfg.config_hash}")
-    store = PointInTimeStore(workdir / "pit.duckdb", read_only=True)
+    # The check reads only instrument and issuer tables, copied in one short open. The file stays free
+    # while it checks the asset list and SEC filings over the network.
+    from .data.snapshot import memory_copy
+    store, master = memory_copy(workdir, cfg, [], fields=())
     try:
-        master = InstrumentMaster.reader(store.connection)
         buys = {p.symbol for p in journal.proposals(session) if p.side in RISK_INCREASING and p.status in ("proposed", "approved")}
         halted, unchecked = set(), {}
         try:

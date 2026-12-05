@@ -27,3 +27,11 @@ def is_early_close(day: date, mic: str = "XNYS") -> bool:
 def tradable(mic: str) -> bool:
     rule = rules().get(mic)
     return bool(rule and rule["tag"] == "direct")
+
+
+def close_local(day: date, default: str, mic: str = "XNYS") -> str:
+    """The session's closing time, local. An early-close day closes at the exchange's early close."""
+    rule = rules()[mic]
+    if is_early_close(day, mic) and rule.get("early_close_local"):
+        return str(rule["early_close_local"])
+    return default

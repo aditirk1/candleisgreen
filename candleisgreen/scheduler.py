@@ -43,23 +43,50 @@ def _macro(now, workdir, cfg, fake):
 
 
 def _ownership(now, workdir, cfg, fake):
-    """Form 4 and large-holder filings for tracked SEC issuers, and 13F filings for listed managers. Research only."""
+    """Form 4 and large-holder filings for tracked SEC issuers, and 13F filings for listed managers. Research only.
+    At most `sources.sec.max_issuers_per_run` issuers per run, least recently checked first, and the database is
+    opened per issuer so a long run never locks other processes out."""
     if fake:
         return {"ran": False, "reason": "the synthetic market has no SEC issuers"}
-    from .data.pit_store import PointInTimeStore
+    from .core.timeutil import to_micros
+    from .data.db import open_db
     from .sources import ownership, sec
     try:
         client = sec.SecClient(sec.HttpSecTransport(cfg.sources.sec), cfg.sources.sec)
     except sec.MissingUserAgentError as exc:
         return {"ran": False, "status": "NOT AVAILABLE", "reason": str(exc)}
-    store = PointInTimeStore(workdir / "pit.duckdb")
+    log_ddl = "CREATE TABLE IF NOT EXISTS ownership_log (cik VARCHAR NOT NULL, checked_at BIGINT NOT NULL)"
+    with open_db(workdir, cfg) as (store, _):
+        store.connection.execute(log_ddl).fetchall()
+        ciks = [r[0] for r in store.connection.execute(
+            "SELECT i.cik FROM issuers i LEFT JOIN (SELECT cik, max(checked_at) AS t FROM ownership_log GROUP BY cik) l "
+            "ON i.cik = l.cik ORDER BY l.t NULLS FIRST, i.cik LIMIT ?", [cfg.sources.sec.max_issuers_per_run]).fetchall()]
+    insiders, failed = 0, []
+    for c in ciks:
+        try:
+            with open_db(workdir, cfg) as (store, _):
+                insiders += ownership.ingest_insiders(client, c, store.connection, limit=10)["transactions_added"]
+                store.connection.execute("INSERT INTO ownership_log VALUES (?, ?)", [c, to_micros(now)]).fetchall()
+        except Exception as exc:  # noqa: BLE001
+            failed.append(f"{c}: {type(exc).__name__}")
+    managers = []
+    for m in cfg.sources.sec.managers_13f:
+        with open_db(workdir, cfg) as (store, _):
+            managers.append(ownership.ingest_13f(client, m, store.connection))
+    return {"ran": True, "issuers": len(ciks), "insider_transactions_added": insiders, "failed": failed[:10], "managers": len(managers)}
+
+
+def _sec_fundamentals(now, workdir, cfg, fake):
+    """Company financials from SEC XBRL for recorded US-listed issuers, a bounded number per run."""
+    if fake:
+        return {"ran": False, "status": "NOT AVAILABLE", "reason": "the synthetic market has no SEC issuers"}
+    from .data.db import open_db
+    from .sources import sec
     try:
-        ciks = [r[0] for r in store.connection.execute("SELECT cik FROM issuers").fetchall()]
-        insiders = sum(ownership.ingest_insiders(client, c, store.connection, limit=10)["transactions_added"] for c in ciks)
-        managers = [ownership.ingest_13f(client, m, store.connection) for m in cfg.sources.sec.managers_13f]
-    finally:
-        store.close()
-    return {"ran": True, "issuers": len(ciks), "insider_transactions_added": insiders, "managers": len(managers)}
+        client = sec.SecClient(sec.HttpSecTransport(cfg.sources.sec), cfg.sources.sec)
+    except sec.MissingUserAgentError as exc:
+        return {"ran": False, "status": "NOT AVAILABLE", "reason": str(exc)}
+    return sec.ingest_universe(client, lambda: open_db(workdir, cfg), now, cfg)
 
 
 def _trials(now, workdir, cfg, fake):
@@ -137,7 +164,8 @@ JOBS: dict[str, list[tuple[str, Job]]] = {
     "asia_pacific": [("global_factors", _global_factors)],
     "europe": [("fx", _fx), ("macro", _macro)],
     "us": [("record", _record)],
-    "overnight_review": [("review", _review), ("clusters", _clusters), ("trials", _trials), ("ownership", _ownership)],
+    "overnight_review": [("review", _review), ("clusters", _clusters), ("trials", _trials), ("ownership", _ownership),
+                         ("sec_fundamentals", _sec_fundamentals)],
 }
 
 
@@ -152,14 +180,25 @@ class WeekReport:
         return not self.failures and self.manual_steps == 0
 
 
+def data_slots(cfg: AppConfig) -> list[tuple[str, str, Optional[str]]]:
+    """(slot, HH:MM, time zone or None for UTC). The US recording follows New York time, so it stays after
+    the close plus the free-data delay and before the decision all year, through daylight saving."""
+    out = [(s, t, None) for s, t in cfg.markets.sessions_utc.items()]
+    out.append(("us", cfg.sources.recorder.run_time_local, cfg.time.market_timezone))
+    return out
+
+
 def slot_times(day: date, cfg: AppConfig) -> list[tuple[datetime, str]]:
-    out = []
-    for slot, hhmm in cfg.markets.sessions_utc.items():
-        h, m = (int(x) for x in hhmm.split(":"))
-        out.append((datetime.combine(day, time(h, m), tzinfo=UTC), slot))
-    # The pre-open check follows New York local time, so it moves with daylight saving.
     from .core.timeutil import local_to_utc
 
+    out = []
+    for slot, hhmm, tz_ in data_slots(cfg):
+        if tz_:
+            out.append((local_to_utc(day, hhmm, tz_), slot))
+        else:
+            h, m = (int(x) for x in hhmm.split(":"))
+            out.append((datetime.combine(day, time(h, m), tzinfo=UTC), slot))
+    # The order jobs follow New York local time, so they move with daylight saving.
     tz = cfg.time.market_timezone
     out.append((local_to_utc(day, cfg.time.preopen_check_local, tz), "us_preopen"))
     out.append((local_to_utc(day, cfg.time.execution_window_start_local, tz), "us_execution"))
@@ -169,20 +208,52 @@ def slot_times(day: date, cfg: AppConfig) -> list[tuple[datetime, str]]:
 
 
 def run_slot(slot: str, now: datetime, workdir: Path, cfg: AppConfig, fake: bool, report: Optional[WeekReport] = None) -> list[dict]:
+    return run_slot_jobs(JOBS[slot], slot, now, workdir, cfg, fake, report)
+
+
+def run_slot_jobs(jobs_: list, slot: str, now: datetime, workdir: Path, cfg: AppConfig, fake: bool,
+                  report: Optional[WeekReport] = None) -> list[dict]:
     results = []
-    for name, job in JOBS[slot]:
+    for name, job in jobs_:
         try:
             out = job(now, workdir, cfg, fake)
-            write_heartbeat(workdir / "heartbeats" / name, name, "ok", now, {"slot": slot})
+            if isinstance(out, dict) and out.get("status") == "NOT AVAILABLE":
+                # Nothing could run (no key, no files). Recorded as such, never as a success.
+                write_heartbeat(workdir / "heartbeats" / name, name, "not_available", now,
+                                {"slot": slot, "mode": cfg.execution.mode, "reason": out.get("reason")})
+            else:
+                write_heartbeat(workdir / "heartbeats" / name, name, "ok", now, {"slot": slot, "mode": cfg.execution.mode})
             results.append({"slot": slot, "job": name, "at": now.isoformat(), "ok": True, "detail": out})
         except Exception as exc:
-            write_heartbeat(workdir / "heartbeats" / name, name, "failed", now, {"error": f"{type(exc).__name__}: {exc}"})
+            write_heartbeat(workdir / "heartbeats" / name, name, "failed", now,
+                            {"mode": cfg.execution.mode, "error": f"{type(exc).__name__}: {exc}"})
             results.append({"slot": slot, "job": name, "at": now.isoformat(), "ok": False,
                             "error": f"{type(exc).__name__}: {exc}", "trace": traceback.format_exc(limit=3)})
     if report is not None:
         report.runs += results
         report.failures += [r for r in results if not r["ok"]]
     return results
+
+
+# Jobs that only read sources and write data. None of them decides, sends or cancels an order.
+DATA_JOBS: dict[str, Job] = {"fx": _fx, "macro": _macro, "global_factors": _global_factors, "record": _record,
+                             "trials": _trials, "ownership": _ownership, "sec_fundamentals": _sec_fundamentals}
+
+
+def refresh(workdir: Path, cfg: Optional[AppConfig] = None, names: Optional[list[str]] = None, fake: bool = False,
+            now: Optional[datetime] = None) -> list[dict]:
+    """Run data jobs now instead of waiting for their slot. Each failure is recorded and the rest still run."""
+    cfg = cfg or load_config()
+    now = now or datetime.now(UTC)
+    names = names or list(DATA_JOBS)
+    unknown = [n for n in names if n not in DATA_JOBS]
+    if unknown:
+        raise ValueError(f"not a data job: {', '.join(unknown)}. Choose from {', '.join(DATA_JOBS)}")
+    out = []
+    for n in names:
+        res = run_slot_jobs([(n, DATA_JOBS[n])], "refresh", now, workdir, cfg, fake)
+        out += res
+    return out
 
 
 def run_week(start: date, workdir: Path, cfg: Optional[AppConfig] = None, fake: bool = True) -> WeekReport:
@@ -194,34 +265,75 @@ def run_week(start: date, workdir: Path, cfg: Optional[AppConfig] = None, fake: 
     return report
 
 
-def serve(workdir: Path, fake: bool) -> None:  # pragma: no cover - long-running process
+def describe(r: dict) -> str:
+    """One line per job result: ok, not available with the reason, or failed with the error."""
+    d = r.get("detail") or {}
+    if not r["ok"]:
+        return "failed: " + r["error"]
+    if isinstance(d, dict) and d.get("status") == "NOT AVAILABLE":
+        return "not available: " + str(d.get("reason"))
+    return "ok"
+
+
+ORDER_SLOTS = ("us_preopen", "us_execution", "us_expiry", "us_decision")
+
+
+def scheduled_slots(cfg: AppConfig, data_only: bool) -> list[tuple[str, int, int, Optional[str], int]]:
+    """(slot, hour, minute, time zone or None for UTC, misfire grace seconds). Data-only leaves out every
+    slot that decides, sends or cancels an order."""
+    out = []
+    for slot, hhmm, tz in data_slots(cfg):
+        h, m = (int(x) for x in hhmm.split(":"))
+        out.append((slot, h, m, tz, 3600))
+    if not data_only:
+        for slot, hhmm, grace in (("us_preopen", cfg.time.preopen_check_local, 1200),
+                                  ("us_execution", cfg.time.execution_window_start_local, 1200),
+                                  ("us_expiry", cfg.time.execution_window_end_local, 3600),
+                                  ("us_decision", cfg.time.decision_time_local, 3600)):
+            h, m = (int(x) for x in hhmm.split(":"))
+            out.append((slot, h, m, cfg.time.market_timezone, grace))
+    return out
+
+
+def started(workdir: Path, cfg: AppConfig, data_only: bool, now: datetime) -> None:
+    """Record the mode and settings version the scheduler runs with, so the website can show a mismatch."""
+    write_heartbeat(workdir / "heartbeats" / "scheduler", "scheduler", "running", now,
+                    {"mode": cfg.execution.mode, "data_only": data_only, "config_hash": cfg.config_hash})
+
+
+def serve(workdir: Path, fake: bool, data_only: bool = False, refresh_now: bool = False) -> None:  # pragma: no cover - long-running process
     from apscheduler.schedulers.blocking import BlockingScheduler
 
     cfg = load_config()
+    started(workdir, cfg, data_only, datetime.now(UTC))
+    if refresh_now:
+        for r in refresh(workdir, cfg, fake=fake):
+            print(f"{r['job']:<15} {describe(r)}", flush=True)
     sched = BlockingScheduler(timezone="UTC")
-    for slot, hhmm in cfg.markets.sessions_utc.items():
-        h, m = (int(x) for x in hhmm.split(":"))
+    for slot, h, m, tz, grace in scheduled_slots(cfg, data_only):
         sched.add_job(lambda s=slot: run_slot(s, datetime.now(UTC), workdir, cfg, fake), "cron", hour=h, minute=m,
-                      id=slot, coalesce=True, misfire_grace_time=3600)
-    for slot, hhmm, grace in (("us_preopen", cfg.time.preopen_check_local, 1200),
-                              ("us_execution", cfg.time.execution_window_start_local, 1200),
-                              ("us_expiry", cfg.time.execution_window_end_local, 3600),
-                              ("us_decision", cfg.time.decision_time_local, 3600)):
-        h, m = (int(x) for x in hhmm.split(":"))
-        sched.add_job(lambda s=slot: run_slot(s, datetime.now(UTC), workdir, cfg, fake), "cron", hour=h, minute=m,
-                      timezone=cfg.time.market_timezone, id=slot, coalesce=True, misfire_grace_time=grace)
+                      timezone=tz or "UTC", id=slot, coalesce=True, misfire_grace_time=grace)
+    print(f"Scheduler running for {workdir}{', data jobs only' if data_only else ''}. Slots: "
+          + ", ".join(f"{s} {h:02d}:{m:02d} {tz or 'UTC'}" for s, h, m, tz, _ in scheduled_slots(cfg, data_only)), flush=True)
     sched.start()
 
 
 if __name__ == "__main__":  # pragma: no cover
     parser = argparse.ArgumentParser(description="Follow-the-sun jobs. Paper only. No orders.")
-    parser.add_argument("command", choices=["serve", "week"])
+    parser.add_argument("command", choices=["serve", "week", "refresh"],
+                        help="serve: run on schedule. week: simulate seven days. refresh: run the data jobs now")
     parser.add_argument("--workdir", default="var/live")
     parser.add_argument("--fake", action="store_true")
     parser.add_argument("--start", default=None)
+    parser.add_argument("--jobs", default=None, help=f"refresh only these, comma separated: {', '.join(DATA_JOBS)}")
+    parser.add_argument("--data-only", action="store_true", help="serve: schedule data jobs only, never order jobs")
+    parser.add_argument("--refresh-now", action="store_true", help="serve: run the data jobs once at start")
     args = parser.parse_args()
-    if args.command == "serve":
-        serve(Path(args.workdir), args.fake)
+    if args.command == "refresh":
+        for r in refresh(Path(args.workdir), names=args.jobs.split(",") if args.jobs else None, fake=args.fake):
+            print(f"{r['job']:<15} {describe(r)}")
+    elif args.command == "serve":
+        serve(Path(args.workdir), args.fake, data_only=args.data_only, refresh_now=args.refresh_now)
     else:
         rep = run_week(date.fromisoformat(args.start) if args.start else date.today(), Path(args.workdir), fake=args.fake)
         print(json.dumps({"ok": rep.ok, "runs": len(rep.runs), "failures": rep.failures}, default=str, indent=2))

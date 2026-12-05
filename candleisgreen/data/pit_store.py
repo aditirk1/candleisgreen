@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Iterable, Optional, Sequence
 
 import duckdb
 import pyarrow as pa
@@ -58,6 +58,16 @@ CREATE TABLE IF NOT EXISTS observations (
     collection_mode VARCHAR NOT NULL, source_ref VARCHAR
 )
 """
+
+
+# A recording error is corrected by a new row and a supersede record. The wrong row stays in the
+# table for audit and every read skips it. Vendor revisions do not use this: they are new vintages.
+_SUPERSEDED_DDL = """
+CREATE TABLE IF NOT EXISTS superseded (
+    observation_id VARCHAR PRIMARY KEY, replaced_by VARCHAR NOT NULL, reason VARCHAR NOT NULL, recorded_at BIGINT NOT NULL
+)
+"""
+_LIVE = "observation_id NOT IN (SELECT observation_id FROM superseded)"
 
 
 def assert_no_lookahead(observations: Iterable[Observation], decision_time: datetime) -> None:
@@ -113,7 +123,7 @@ class AsOfView:
                 SELECT *, row_number() OVER (PARTITION BY instrument_id, vendor, field, event_time
                                              ORDER BY vintage DESC) AS rn
                 FROM observations
-                WHERE instrument_id = ? AND field = ? AND first_usable_at < ?
+                WHERE instrument_id = ? AND field = ? AND first_usable_at < ? AND {_LIVE}
             ) WHERE rn = 1 ORDER BY event_time
             """,
             [instrument_id, field, to_micros(self.decision_time)],
@@ -126,12 +136,12 @@ class AsOfView:
         """Every instrument's latest usable value per event time in [start, end], in one query.
         The same availability rule as `series`: only rows usable strictly before the view time."""
         rows = self._store._conn.execute(
-            """
+            f"""
             SELECT instrument_id, event_time, value, first_usable_at FROM (
                 SELECT *, row_number() OVER (PARTITION BY instrument_id, vendor, field, event_time
                                              ORDER BY vintage DESC) AS rn
                 FROM observations
-                WHERE field = ? AND first_usable_at < ? AND event_time >= ? AND event_time <= ?
+                WHERE field = ? AND first_usable_at < ? AND event_time >= ? AND event_time <= ? AND {_LIVE}
             ) WHERE rn = 1 AND value IS NOT NULL ORDER BY instrument_id, event_time
             """,
             [field, to_micros(self.decision_time), to_micros(ensure_utc(start)), to_micros(ensure_utc(end))],
@@ -144,11 +154,44 @@ class AsOfView:
         return out
 
 
+class DatabaseBusyError(RuntimeError):
+    """Another process holds the database file. DuckDB lets one process write, and nobody else open the
+    file while it does. The message names the process when DuckDB reports it."""
+
+    def __init__(self, path: str, holder: Optional[str], waited: float):
+        self.holder = holder
+        who = f"process {holder}" if holder else "another process"
+        super().__init__(f"{path} is in use by {who}. Usually a CandleIsGreen job is writing (make live collects data on "
+                         f"schedule). Waited {waited:.0f} seconds. Try again when that job finishes")
+
+
+def _connect(path: str, read_only: bool, wait_seconds: float) -> duckdb.DuckDBPyConnection:
+    """Open with retries while another process holds the lock, for at most `wait_seconds`."""
+    import re
+    import time
+    start, delay = time.monotonic(), 0.25
+    while True:
+        try:
+            return duckdb.connect(path, read_only=read_only)
+        except duckdb.IOException as exc:
+            text = str(exc)
+            if "lock" not in text.lower():
+                raise
+            waited = time.monotonic() - start
+            if waited >= wait_seconds:
+                m = re.search(r"\(PID (\d+)\)", text)
+                raise DatabaseBusyError(path, m.group(1) if m else None, waited) from exc
+            time.sleep(min(delay, max(0.0, wait_seconds - waited)))
+            delay = min(delay * 2, 5.0)
+
+
 class PointInTimeStore:
-    def __init__(self, path: str | Path = ":memory:", read_only: bool = False):
-        self._conn = duckdb.connect(str(path), read_only=read_only)
+    def __init__(self, path: str | Path = ":memory:", read_only: bool = False, lock_wait_seconds: float = 0.0):
+        """`lock_wait_seconds` is how long to keep trying while another process holds the file."""
+        self._conn = _connect(str(path), read_only, lock_wait_seconds)
         if not read_only:
             self._conn.execute(_DDL).fetchall()
+            self._conn.execute(_SUPERSEDED_DDL).fetchall()
 
     def close(self) -> None:
         self._conn.close()
@@ -181,6 +224,22 @@ class PointInTimeStore:
 
     def count(self) -> int:
         return _first(self._conn.execute("SELECT count(*) FROM observations").fetchall())[0]
+
+    def supersede(self, old_id: str, new: Observation, reason: str, at: datetime) -> bool:
+        """Correct a recording error: store the corrected row, then mark the old one superseded.
+        Returns False when the old row was already superseded."""
+        if _first(self._conn.execute("SELECT 1 FROM superseded WHERE observation_id = ?", [old_id]).fetchall()):
+            return False
+        self.add([new])
+        self._conn.execute("INSERT INTO superseded VALUES (?,?,?,?) ON CONFLICT DO NOTHING",
+                           [old_id, new.observation_id, reason, to_micros(ensure_utc(at))]).fetchall()
+        return True
+
+    def superseded_count(self) -> int:
+        try:
+            return _first(self._conn.execute("SELECT count(*) FROM superseded").fetchall())[0]
+        except duckdb.CatalogException:
+            return 0
 
     def as_of(self, decision_time: datetime) -> AsOfView:
         return AsOfView(self, decision_time)

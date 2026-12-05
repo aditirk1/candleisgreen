@@ -1,8 +1,100 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-11-27, **357 passed, 0 failed** in about 221 seconds on Python 3.13.
+Latest full run: 2026-12-05, **470 passed, 11 skipped, 0 failed** on Python 3.13. The 11 skipped are live source checks. The 8 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
+
+## Options, crypto, forex and futures, PR #3 review, 2026-11-28, Python 3.13
+
+Every run ends with a line counting passed tests by what they rest on. Labels are pytest markers:
+`live` calls a real API, `recorded` uses a real response saved from the source, `documented_shape`
+uses invented values in a source's documented format and is not evidence the live API matches.
+
+### Full suite, 2026-11-28
+
+`.venv/bin/python -m pytest`: **412 passed, 8 skipped, 0 failed**.
+Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
+
+### Trading jobs and backfill, 2026-12-05
+
+Full suite **486 passed, 12 skipped, 0 failed**. Evidence line: live API calls 0 passed and 12 skipped, real recorded responses 6, documented shape with invented values 21, offline logic 459.
+New: `tests/test_trading_jobs.py`, 12 tests: execution leaves the database writable by another process while it fetches quotes, the memory copy matches the file and leaves out superseded rows, the decision records a missing session first, one mode with no `--mode` flag anywhere, the website reports a scheduler mode mismatch, order-job heartbeats carry the mode, the US recording at 20:20 UTC in July and 21:20 UTC in December, the paper check only reads (documented shapes with invented values), flags a non-paper account, refuses other paths and the live host, and says "Not run." without keys.
+`tests/test_backfill.py`, 4 tests. `tests/test_live_sources.py` gained `test_alpaca_paper_account_read_only`, skipped here because the paper keys are on Aditi's computer only.
+Frontend type check and build passed. Playwright browser checks passed.
+
+### Deployment, 2026-12-05
+
+Full suite **470 passed, 11 skipped, 0 failed**. New: `tests/test_deploy.py`, 7 tests, including `systemd-analyze verify` on the rendered services. `deploy/install.sh` itself was only checked with `bash -n` and its dry-run mode: a real install needs a fresh Ubuntu 24.04 machine.
+
+### Database locking, 2026-12-05
+
+Full suite **463 passed, 11 skipped, 0 failed**. New: `tests/test_db_locking.py`, 4 tests with a real second process holding the database. `test_recording_does_not_hold_the_database_while_fetching` fails on the previous job code and passes now. `tests/test_stock_collection.py` rerun test rewritten for fetch-then-write.
+Live checks: **7 passed, 4 skipped**, including the SEC ingestion after its signature change.
+
+### Four data blockers, 2026-12-01
+
+New tests: `tests/test_early_close.py` 6, `tests/test_coverage.py` 5 (documented shape), `tests/test_validation.py` 3 (2 recorded on real Apple EDGAR responses, 1 documented shape), and 4 more in `tests/test_data_refresh.py`. `tests/test_phase6.py` now counts 13 jobs a day.
+Live checks at 2026-12-01 19:13 UTC in the build environment: **7 passed, 4 skipped**. New and passed: `test_sec_fundamentals_ingest_and_pass_publication_time_validation` (real EDGAR facts for AAPL, MSFT, NVDA, zero validation problems, run with the generic research user agent). Skipped: two Alpaca stock checks and the FRED check for lack of keys, OANDA for lack of a token.
+`scripts/live.sh` was started against a scratch directory: the API named the directory, the data-only scheduler listed only the four data slots, and each data job reported ok, not available or failed with its reason.
+Browser checks: **125 passed**.
+
+### Data refresh and feed status, 2026-12-01
+
+Full suite **441 passed, 9 skipped, 0 failed**. `tests/test_data_refresh.py`: 8 tests, all passing, offline. Browser checks: **125 passed**.
+Run for real from the build environment: `scheduler refresh --jobs fx,macro,global_factors` downloaded FRED exchange rates through 2026-11-23, and reported macro (no FRED key) and global factors (no JKP files) as not available.
+
+### Stock collection fix (HTTP 414), 2026-11-28
+
+Full suite **433 passed, 9 skipped, 0 failed**. Evidence line: live 0 passed and 9 skipped, recorded 4, documented shape 13, offline logic 416.
+
+`tests/test_stock_collection.py`, 16 tests, all passing. Against the code before the fix the file cannot import (the batching function did not exist). A direct run of the old code showed the faults: one corporate-actions request with a 54,200-character URL for 6,000 symbols, and Saturday and Sunday returned as the session to collect.
+
+Live checks in the build environment (no Alpaca or OANDA credentials): 6 passed, 3 skipped. The new `test_alpaca_stock_collection_path_end_to_end` was not run here.
+
+Reported by Aditi from her own computer on 2026-11-28, before this fix: `tests/test_live_sources.py` gave 7 passed and 1 skipped (OANDA). With her Alpaca keys this includes `test_alpaca_options_contracts_and_indicative_chain`, the first check of the options adapter against the live API. Only the end of that output was shared.
+
+### Second review round, 2026-11-28 19:30 UTC
+
+Full suite **417 passed, 8 skipped, 0 failed**. Evidence line: live 0 passed and 8 skipped, recorded 4, documented shape 10, offline logic 403.
+Live checks rerun at 19:29 UTC: **6 passed, 2 skipped** (same tests as below, same credential skips).
+Browser checks: **125 passed** through `scripts/ci_playwright.sh` after type check and build.
+
+Five new tests in `tests/test_crypto.py` (now 19). Four fail on the code before the fix and pass after it, which was checked by running them against the previous code:
+`test_a_retry_returns_the_recorded_result_while_market_data_is_down` (through the real API route with the data provider forced to fail),
+`test_a_purchase_fails_closed_when_a_holding_has_no_fresh_price`, `test_unpriced_holdings_are_never_counted_as_zero_exposure`,
+`test_the_ledger_no_longer_falls_back_to_cash_when_a_holding_is_unpriced`. The fifth, `test_a_sale_of_a_priced_holding_still_works_while_another_is_unpriced`, passes on both and guards against blocking sales.
+
+### Live source checks, run 2026-11-28 05:20 UTC
+
+`CANDLE_LIVE=1 .venv/bin/python -m pytest tests/test_live_sources.py -rA`: **6 passed, 2 skipped**.
+
+| Test | Result | What it checked against the real service |
+| --- | --- | --- |
+| `test_alpaca_crypto_history_and_current_book` | PASSED | Alpaca crypto daily bars start 2021-01-01, every bar complete, order book under an hour old with a positive spread |
+| `test_alpaca_crypto_response_fields_match_what_the_parsers_and_fixtures_assume` | PASSED | Real field names of bars, order books, quotes and trades match the invented-value fixtures |
+| `test_live_crypto_practice_order_end_to_end` | PASSED | Through the app's own routes: the live book passed the 15-second freshness check, a 100 USD practice order ran, the same client order ID returned the first result |
+| `test_cftc_recording_validates_every_product_and_confirms_contract_sizes` | PASSED | Six weeks of CFTC reports for ES, NQ, CL, GC and ZN, none rejected by validation, every contract size matching the CFTC record |
+| `test_cftc_cot_latest_report_parses` | PASSED | The latest S&P 500 report parses into trader groups |
+| `test_kraken_is_not_called_while_its_license_is_unconfirmed` | PASSED | Makes no network call. Confirms the license gate refuses Kraken |
+| `test_alpaca_options_contracts_and_indicative_chain` | SKIPPED | Needs Alpaca paper keys |
+| `test_oanda_practice_candles_and_prices` | SKIPPED | Needs an OANDA practice token |
+
+Not run anywhere: any Alpaca options or stock endpoint, any OANDA endpoint, any CME page (the site did not answer), any Kraken endpoint (license unconfirmed).
+
+### Browser checks, 2026-11-28
+
+`scripts/ci_playwright.sh` after a clean `npm ci`, `npm run typecheck` and `npm run build`: **125 checks passed, 0 failed**, on synthetic demo data with no live source.
+
+### New and changed tests
+
+| File | Tests | Evidence |
+| --- | --- | --- |
+| `tests/test_crypto.py` | 19 | 4 documented shape, 15 offline. Covers stale, missing, unreadable and future book times, restart recovery, duplicate and reused client order IDs, two writers, a stale writer refused and retried |
+| `tests/test_options.py` | 16 | 3 documented shape, 13 offline. Covers early assignment cash and disclosure, dividend yield in the model, package fills within a net limit, early assignment events, indicative quotes refused by the order builder |
+| `tests/test_futures.py` | 11 | 4 recorded (real CFTC reports for all five products), 7 offline. Covers contract sizes against the CFTC record, row validation, licensed uploads |
+| `tests/test_forex.py` | 7 | 3 documented shape, 4 offline |
+| `tests/test_asset_levels.py` | 6 | Offline. Upload refusals without a source or license confirmation, bad prices, future dates, conflicting duplicates |
+| `tests/test_live_sources.py` | 8 | Live, skipped unless `CANDLE_LIVE=1` |
 
 ## Phase 0, 2026-11-17, Python 3.13.18
 

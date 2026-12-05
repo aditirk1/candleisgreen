@@ -1,6 +1,193 @@
 # HANDOFF.md
 
-Last updated: 2026-11-27. Working branch: `ux-redesign-intelligence`, draft pull request https://github.com/aditirk1/candleisgreen/pull/2, based on `spec-review-and-phase0` (draft pull request https://github.com/aditirk1/candleisgreen/pull/1).
+Last updated: 2026-12-05. Working branch: `ux-redesign-intelligence`, draft pull request https://github.com/aditirk1/candleisgreen/pull/2, based on `spec-review-and-phase0` (draft pull request https://github.com/aditirk1/candleisgreen/pull/1).
+
+## Options, crypto, forex and futures (branch `multi-asset-research`, based on `ux-redesign-intelligence`)
+
+Each asset class now records eight levels in `config/capabilities.yaml` (entries `asset_*`), shown on Markets, Asset classes. Live trading is never built. No broker order is sent for any of the four new asset classes.
+
+### PR #3 review fixes, 2026-11-28
+
+| Review item | What changed | Tested by |
+| --- | --- | --- |
+| 1. Crypto book freshness | A book with no time, an unreadable time, an age over 15 seconds or a time over 2 seconds in the future is refused. New safeguards `assets.crypto.risk.max_book_age_seconds` and `max_clock_skew_seconds` | `tests/test_crypto.py`, and live: the real Alpaca book passed the check through the app's routes |
+| 2. Crypto practice persistence | `markets/crypto_ledger.py`: append-only SQLite ledger, one insert per order with the account state after it. Each row names the row before it uniquely, so two writers cannot fork the balance. A repeated client order ID returns the first result. A reused ID for a different order is refused. Fee tier volume counts only the last 30 days | Restart recovery, duplicate, reuse, two-writer and stale-writer tests |
+| 3. Options audit | Early assignment: new safeguard `require_cash_for_early_assignment` needs the cash an early assignment would take, and every strategy with a short leg carries a disclosure that dividend dates are not recorded. Dividends: the model is Black-Scholes-Merton with a dividend yield and says it is European. Multi-leg: a net limit is required and all legs fill together or none. Separation: simulated fills record `executable=False`, and the order builder refuses any leg without an executable quote | `tests/test_options.py` |
+| 4. Futures data | CFTC rows validated before storage (market code, futures only, Tuesday date, fields present). Settlement uploads need a source and a license confirmation, positive prices, past dates, no conflicting duplicates. Each contract term records a CME check date. Contract sizes cross-checked against the CFTC record (all five match). The simulator trades only confirmed sizes. Calendar and rolls labeled estimates | `tests/test_futures.py` on real CFTC reports, live CFTC check |
+| 5. CI | `.github/workflows/ci.yml`: Python tests, frontend type check and build, Playwright on fresh demo data through `scripts/ci_playwright.sh`. Playwright 1.63.0 added as an exact dev dependency. Free tools only | The same steps ran locally: clean `npm ci`, type check, build, 125 browser checks passed |
+| 6. Live checks | Six live checks passed on 2026-11-28. Every run prints how many passed tests used live calls, real recorded responses, documented shapes with invented values, or offline logic | See `TEST_RESULTS.md` |
+
+Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA (need your credentials), CME (site did not answer), Kraken (license unconfirmed).
+
+### Trading jobs to the data-job standard, 2026-12-05
+
+| Change | Test |
+| --- | --- |
+| Execution and the pre-open check copy what they read (`data/snapshot.py`: instrument, issuer, cluster and completeness tables, plus close and volume for held and proposed names) into memory in one short read, then close the file. The price database stays free during quotes, the risk service, the broker and SEC checks. Superseded rows are left out of the copy | `tests/test_trading_jobs.py`: another process can write while execution fetches quotes. The copy reads the same as the file |
+| The decision first runs catch-up, so a session missing from the record is recorded before deciding. It fetches the risk limits before opening the database and holds it only for computing, waiting for a busy file like every other job | Same file |
+| One mode. `execution.mode` in `config/default.yaml` is the only setting, now `manual_simulation` (every order needs your approval). The website's `--mode` flag is gone from the code, Makefile, scripts and service file. The scheduler records its mode at start and in every job heartbeat. The website shows "Scheduler mode differs" when they disagree, and says when the settings changed after the scheduler started | Same file |
+| The US recording runs at 16:20 New York time (`sources.recorder.run_time_local`) all year. Before, it was fixed at 21:20 UTC, which is 17:20 New York time in summer, after the 16:30 decision | Same file, a July and a December day |
+| Read-only paper account check: `python -m candleisgreen.broker.paper_check --workdir var/live`. It reads the account, positions, open orders and clock on the paper host and nothing else. The wrapper it uses has only GET and only those four paths. It flags an account number that does not start with PA, a blocked account, and positions that differ from the journal | Documented-shape tests here, plus `test_alpaca_paper_account_read_only` in `tests/test_live_sources.py`, which needs your paper keys |
+
+Not yet run: the paper account check against your real account, because the keys are only on your computer. Run it with the commands under "Commands" below.
+
+### History backfill from 2016, 2026-12-05
+
+`jobs backfill --workdir var/live` fills daily bars and corporate actions from 2016-01-04 (`sources.alpaca.history_start`, the start of Alpaca's free history) up to the day before the first forward-recorded session. It is labeled SURVIVORSHIP-BIASED: it is built from today's asset list, so many companies that failed are missing. Backfilled days get completeness records with no asset-list snapshot, and Composite results on them cannot pass an evidence gate. The run goes in chunks of `backfill_symbols_per_chunk` (200) symbols per calendar year, fetches with the database closed, writes each chunk in one short open and records it, so an interrupted run resumes. Only exchanges in the consolidated feed are requested. `jobs coverage` shows the backfilled and forward ranges separately.
+
+Tested: `tests/test_backfill.py` (4): range and labels, resume after interruption ends with identical data, never earlier than the free history, request pacing. Not yet run on the real market: it takes several hours at the plan's 200 requests per minute.
+
+### Always-on deployment, 2026-12-05
+
+`deploy/` runs the system without the Mac: `deploy/install.sh` (Ubuntu 24.04) installs the risk service, the API with the website (127.0.0.1 only, reached by SSH tunnel), the data-only scheduler and a daily backup as systemd services that start on boot and restart on failure. Secrets go in `/etc/candleisgreen/candleisgreen.env` (root only). `deploy/README.md` compares hosts: a small computer at home (recommended), the Google Cloud e2-micro free tier (works, small, check the first bill for an external IPv4 charge), and Oracle Always Free (not recommended: it reclaims machines idle under 20% CPU, network and memory for 7 days). `jobs backup` makes consistent copies while the system runs and keeps the newest 7.
+
+Tested: `tests/test_deploy.py` (7): backups are complete, restorable, rotate, wait for a running writer and never count a partial copy. The rendered services pass `systemd-analyze verify`, run only data jobs, keep the website on 127.0.0.1 and read secrets from outside the repository. Not tested: a real install on a fresh machine, which needs one.
+
+### Database lock while make live runs, 2026-12-05
+
+`jobs coverage` failed on Aditi's computer with "Could not set lock on file pit.duckdb ... PID 12975". DuckDB lets one process write a database file, and while it writes no other process can open it, not even to read. Jobs opened the database at the start and held it through minutes of network fetching, so the coverage command, the website's reads, and even a scheduled write could fail if they met.
+
+| Change | Test |
+| --- | --- |
+| Recording fetches a whole session with the database closed (`recorder.fetch_session`), then opens it only to write (`write_session`). Repair, FRED, trials and SEC work the same way. SEC and insider filings open the database once per company | `tests/test_db_locking.py`: another process can write during the fetch (it could not before) |
+| Every job and command waits up to `sources.recorder.db_lock_wait_seconds` (300, provisional) for a busy database, then stops with a message naming the holding process | Same file, with a real second process holding the lock |
+| `jobs coverage` opens read-only, prints a plain table, and when the database stays busy prints "Not run." with the reason and exits with code 2, never a traceback | Same file |
+| Insider filings are checked for at most `sources.sec.max_issuers_per_run` issuers per run, least recently checked first. Before, the job would have walked every issuer the SEC job added | `tests/test_phase6.py` week run |
+| A session that fails to fetch writes nothing. Sessions before it stay recorded and a rerun completes the rest | `tests/test_stock_collection.py` |
+
+### Four data blockers from the 2026-12-01 review
+
+| Blocker | What changed | Tests |
+| --- | --- | --- |
+| Early-close timestamps | Bars, the collectable-session check and the free-data delay use the calendar's early close (13:00 ET on 2026-11-27, 2026-12-24, 2027-11-26). Rows already stored at 16:00 on an early-close day get a corrected copy and a supersede record: the wrong row stays for audit, every read skips it, and the corrected row keeps its recorded usable-from time. Runs automatically before every recording job, or alone with `jobs fix-early-closes` | `tests/test_early_close.py` (6) |
+| Missing bars | Each missing symbol gets a reason: outside the consolidated feed (for example OTC), not tradable, new listing, no trading in the last 10 sessions, or unexplained. Sessions are complete, reconciled or incomplete. Recording jobs re-request only unexplained symbols for the 10 latest incomplete sessions, at most 3 times. Bars found late count from the repair time. `jobs coverage` reports, `jobs repair` repairs now, `/api/coverage` and Home's system health show it | `tests/test_coverage.py` (5) |
+| Live startup and freshness | `make live` starts the risk service, the API and a data-only scheduler on `var/live`, runs the data jobs once at start, refuses busy ports, names missing keys, and stops all on Ctrl+C. The data-only scheduler never runs the decide, execute or expire jobs. The top bar names the data directory. Feed freshness is judged on recorded sessions (since `e3799a1`) | `tests/test_data_refresh.py` (12), and the script was run here against a scratch directory |
+| SEC and FRED | `data/validation.py` checks publication times. A new `sec_fundamentals` data job fetches company financials for recorded US-listed issuers, 100 per run, never-fetched first, and validates what it stored. FRED vintages are validated the same way | `tests/test_validation.py` (3), and live: SEC passed here for AAPL, MSFT and NVDA with zero problems. FRED needs your key |
+
+Still to do, as the review recommends, once these run cleanly on your computer: historical backfill with survivorship labels (backfilled ranges are already stored as `backfill` and backtests on them are labeled), then prospective paper evaluation.
+
+On your computer, after `git pull`:
+
+```
+make live
+.venv/bin/python -m candleisgreen.jobs coverage --workdir var/live
+```
+
+### Empty Global page on a real workdir, 2026-12-01
+
+On Aditi's computer every Global section was empty because none of the data jobs had run. They run only on schedule under `scheduler serve`, which was never started, and there was no way to run one on demand. Two display faults made it look worse: the "Daily price recording" row ignored `jobs catch-up`, which writes a different heartbeat file, and "Feed" went STALE 26 hours after the last run, weekends included.
+
+| Change | Test |
+| --- | --- |
+| `python -m candleisgreen.scheduler refresh --workdir var/live [--jobs fx,macro,...]` runs the read-only data jobs now: fx, macro, global_factors, record, trials, ownership. It refuses decide, execute and expire | `tests/test_data_refresh.py` |
+| A job that cannot run (no FRED key, no JKP files) is recorded as `not_available` with its reason, never as ok. The Global schedule shows the reason | Same file |
+| The price recording row reads the newer of the scheduler heartbeat and the `catch-up` heartbeat | Same file |
+| Feed status is OK when the latest session the free data allows is recorded, STALE otherwise with the reason. A weekend no longer turns it STALE. If the database is busy the heartbeat age decides, as before | Same file |
+
+What fills each Global section, on your computer:
+
+| Section | Needs | Command |
+| --- | --- | --- |
+| Exchange rates | Nothing. FRED's public files. Checked from the build environment: rates through 2026-11-23 | `refresh --jobs fx` |
+| Economic data | A free FRED API key in `FRED_API_KEY` (fred.stlouisfed.org, My Account, API Keys) | `refresh --jobs macro` |
+| Momentum in other countries | JKP Global Factor Data files you download yourself into `var/live/jkp/`. Research only, non-commercial license | `refresh --jobs global_factors` |
+| Daily price recording | Your Alpaca keys | `refresh --jobs record`, or `jobs catch-up` |
+| The whole schedule, every day | Leave `.venv/bin/python -m candleisgreen.scheduler serve --workdir var/live` running | |
+
+### First real stock collection: HTTP 414 fix, 2026-11-28
+
+Aditi's first `jobs catch-up` with real Alpaca keys failed with HTTP 414. `corporate_actions()` put every symbol of the universe into one URL (the old code builds a 54,200-character URL for 6,000 symbols). Daily bars were batched, corporate actions were not.
+
+| Item | Fix | Test |
+| --- | --- | --- |
+| URL length | `symbol_batches()` in `sources/alpaca.py` splits symbols by the real URL-encoded length (new provisional settings `sources.alpaca.max_url_length` 4000 and `page_token_reserve` 512) and by `symbols_per_request`. Used by both daily bars and corporate actions. Each batch is paged to its end. A symbol that cannot fit alone raises instead of being dropped. `HttpTransport` refuses any URL over the limit before sending | `tests/test_stock_collection.py`: 6,000 random symbols including long and dotted ones, three pages per batch, a 300-character page token |
+| Duplicates | Actions are kept once per kind and Alpaca ID, or per identical record when there is no ID, so a merger returned by two batches is stored once | Same file: overlapping mergers and name changes |
+| Weekend and holiday session | `last_collectable_session()` walks back to the latest trading day whose close plus delay has passed. Saturday, Sunday and Monday before the close give Friday. Thanksgiving gives the day before | Nine calendar cases, and `record` run on a Saturday collects Friday |
+| Safe rerun | Already true and now tested: bars and actions ignore repeats, and a session is marked complete only after bars and actions both succeed. A failed run writes a `failed` heartbeat with the error and keeps what it stored | A run that fails on corporate actions, then a rerun that completes it with no duplicate bars |
+| Live check | `test_alpaca_stock_collection_path_end_to_end` runs one real session (asset snapshot, bars and corporate actions for the whole universe), measures every URL, checks the completeness record, and reruns to confirm nothing is added | Needs your keys. Not run in the build environment |
+
+To finish the collection that failed on your computer, pull this branch and run the same command again. `var/live/pit.duckdb` keeps what the failed run stored. Nothing is deleted:
+
+```
+git pull
+.venv/bin/python -m candleisgreen.jobs catch-up --workdir var/live
+CANDLE_LIVE=1 .venv/bin/python -m pytest tests/test_live_sources.py -rA
+```
+
+### PR #3 review, second round, 2026-11-28
+
+| Finding | Fix | Regression tests (fail on the old code, pass now) |
+| --- | --- | --- |
+| A retried crypto order fetched a fresh order book before checking its client order ID, so a retry during a data outage returned HTTP 503 instead of the recorded result | `CryptoPractice.lookup` answers from the ledger with no market data. The API route calls it first. An identical retry returns the first result. A reused ID with different parameters is still refused (409) | `test_a_retry_returns_the_recorded_result_while_market_data_is_down` |
+| When a holding had no fresh price the ledger valued the account at cash alone, and exposure counted that holding as zero | No fallback. A purchase is refused when any holding lacks a fresh price or the account value is unknown. Exposure sums only priced holdings and is never used with a missing one. A sale needs only its own fresh book, since it lowers exposure. Rounding residue below 1e-12 is removed from holdings after a sale | `test_a_purchase_fails_closed_when_a_holding_has_no_fresh_price`, `test_unpriced_holdings_are_never_counted_as_zero_exposure`, `test_the_ledger_no_longer_falls_back_to_cash_when_a_holding_is_unpriced`. Guard against over-blocking: `test_a_sale_of_a_priced_holding_still_works_while_another_is_unpriced` |
+
+Executed after these fixes: full suite 417 passed and 8 skipped (live checks). Live checks at 2026-11-28 19:29 UTC: 6 passed, 2 skipped for credentials. Browser checks: 125 passed through `scripts/ci_playwright.sh`. GitHub Actions runs on the push.
+
+### Where each asset class stands
+
+| Level | Options | Crypto | Forex | Futures |
+| --- | --- | --- | --- | --- |
+| Free source exists | Yes, Alpaca indicative feed | Yes, Alpaca. Kraken as comparison | Yes, OANDA practice, FRED | Partly. CFTC positioning yes, CME terms unread |
+| Adapter built | Yes | Yes. Kraken blocked by license | Yes, read only, no order methods | Partly. CFTC yes, CME no |
+| History checked live | Waiting for Alpaca keys | Yes, 2026-11-28, BTC/USD from 2021-01-01 | Waiting for OANDA token | Partly. CFTC checked 2026-11-28. No prices |
+| Current prices checked live | Waiting for Alpaca keys | Yes, 2026-11-28, order book | Waiting for OANDA token | No free source |
+| Research | Partly. Payoff calculator and model work, chain needs keys | Yes | Partly. FRED rates now, spreads need OANDA | Partly. Positioning, contract calendar, rolls, continuous series on uploads |
+| Simulation | Yes | Yes | Waiting. Built, runs on OANDA prices | Partly. Daily simulator on uploads, margins entered by hand |
+| Broker paper trading | Waiting. Order builder done, nothing sends it | No. Needs keys and a read-only check first | No | No. Alpaca lists futures as coming soon |
+| Live trading | No | No | No | No |
+
+### Completed and tested
+
+- Options (`candleisgreen/markets/options.py`, `options_sim.py`, `sources/alpaca_options.py`): OCC symbols, exact payoff profiles with break-evens, labeled Black-Scholes values, expiry exercise and assignment on Alpaca's rule, risk checks, a simulator labeled indicative, a read-only client that refuses OPRA, an order builder in Alpaca's documented shape. `tests/test_options.py` (12).
+- Crypto (`markets/crypto.py`, `sources/alpaca_crypto.py`, `sources/kraken.py`): fees from Alpaca's published tiers, order book spread and depth, risk checks with no shorts and no margin, a simulator that walks the book. `tests/test_crypto.py` (10).
+- Forex (`markets/forex.py`, `sources/oanda.py`): practice host only, daily candles ending 17:00 New York across daylight saving, spreads from bid and ask, size and leverage checks, a simulator. `tests/test_forex.py` (7).
+- Futures (`markets/futures.py`, `sources/cftc.py`, `config/futures_contracts.yaml`): last trading and first notice rules, rolls, three continuous series methods, a daily simulator with margin calls, CFTC positioning with conservative usable times. `tests/test_futures.py` (9), on real CFTC reports.
+- Shared: `markets/store.py` (point-in-time store, separate from stocks), `sources/public_http.py` (read-only, host allowlist), `markets/service.py` (recording jobs), `api/assets.py` (routes), registry and API tests in `tests/test_asset_levels.py` (6).
+- Live checks in `tests/test_live_sources.py`, skipped unless `CANDLE_LIVE=1`. Crypto and CFTC passed on 2026-11-28. Options and OANDA wait for credentials.
+
+`make ci`: 470 passed, 11 skipped (the live checks). Playwright: 125 checks passed, including Focus-mode guards on every asset class view.
+
+### Waiting on you
+
+1. Alpaca paper keys (`APCA_API_KEY_ID`, `APCA_API_SECRET_KEY`): turns on the options chain and the options and stock live checks. Then run `CANDLE_LIVE=1 .venv/bin/python -m pytest tests/test_live_sources.py -v`.
+2. OANDA: open a free fxTrade Practice account, create a token, set `OANDA_PRACTICE_TOKEN` and `OANDA_PRACTICE_ACCOUNT_ID`. Read the API license shown when you create the token. If it allows personal research, set `oanda_practice` research to `permitted` in `config/licenses.yaml`.
+3. Kraken (optional): read sections 8 and 9 of kraken.com/legal/global-terms. Only if they allow this use, set `kraken_public` research to `permitted`.
+4. CME: open the five contract specification pages linked in `config/futures_contracts.yaml`, compare each term, and put the date in that term's `checked_against_cme` entry. Calendar results stop being labeled estimates once months and both date rules are checked.
+5. GitHub Actions: the workflow runs on free minutes. If the repository is private and the free minutes run out, runs pause until the next month. Nothing is charged unless you add a payment method.
+
+### Commands
+
+```
+.venv/bin/python -m candleisgreen.markets.service crypto --workdir var/live
+.venv/bin/python -m candleisgreen.markets.service cot --workdir var/live
+```
+
+Both need only an internet connection. The app's Record latest and Read latest reports buttons do the same.
+
+Price history from 2016 (several hours, safe to stop and rerun):
+
+```
+.venv/bin/python -m candleisgreen.jobs backfill --workdir var/live
+```
+
+Read-only paper account check (needs the paper keys in the environment, sends no order):
+
+```
+.venv/bin/python -m candleisgreen.broker.paper_check --workdir var/live
+CANDLE_LIVE=1 .venv/bin/python -m pytest tests/test_live_sources.py -rA -k paper_account
+```
+
+### Known flaws
+
+- Forex and options simulators have no screen for placing practice orders yet. Their code is tested directly.
+- The holiday list covers 2026 and 2027 only, so futures dates after 2027 are refused.
+- Exchange holidays use the NYSE list. CME holidays mostly match it but are not checked.
+
+### Next steps
+
+1. With keys: run the live checks, then build Alpaca paper crypto orders through the independent risk service, with the crypto checks added there.
+2. With an OANDA token: record candles, fit the spread model, run the forex simulator on real bid and ask.
+3. Keep options broker orders off until Aditi decides how indicative quotes relate to the execution-grade quote rule.
 
 ## UX redesign and financial intelligence upgrade (branch `ux-redesign-intelligence`)
 

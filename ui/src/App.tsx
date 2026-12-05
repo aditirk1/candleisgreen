@@ -106,9 +106,10 @@ export function App() {
   const problems = status ? [
     status.risk_service.status !== "OK" ? `Risk service ${status.risk_service.status}` : null,
     status.feed.status !== "OK" ? `Feed ${status.feed.status}` : null,
+    status.scheduler && !status.scheduler.matches ? "Scheduler mode differs" : null,
     error ? "API error" : null,
   ].filter(Boolean) as string[] : [];
-  const health = status ? `Mode ${MODE_LABELS[status.mode] ?? status.mode}. Feed ${status.feed.status}. Risk service ${status.risk_service.status}. API ${error ? "ERROR" : status.api}.` : "";
+  const health = status ? `Mode ${MODE_LABELS[status.mode] ?? status.mode}. Feed ${status.feed.status}${status.feed.reason ? `, ${status.feed.reason}` : ""}. Risk service ${status.risk_service.status}.${status.scheduler?.detail ? ` ${status.scheduler.detail}.` : ""} API ${error ? "ERROR" : status.api}.` : "";
   const dest = DESTS.find((d) => d.id === destOf(screen))!;
 
   return (
@@ -122,6 +123,8 @@ export function App() {
                 <span className="badge venue" title="No live trading exists in this system">{status?.venue ?? "SIMULATION"}</span>
                 <span className="muted small hide-narrow">{status ? MODE_LABELS[status.mode] ?? status.mode : ""}</span>
                 <span className="muted small hide-narrow">{timeET(status?.now)}</span>
+                {status?.data_dir && <span className={`chip ${status.data_dir.kind === "demo" ? "warn" : ""}`} title={`Data directory ${status.data_dir.path}`}>
+                  {status.data_dir.kind === "demo" ? "Demo data" : status.data_dir.kind === "live" ? "Live data" : "Data"}: {status.data_dir.path}</span>}
                 {problems.length > 0 && <span className="chip warn" title={health} aria-label="System status">▲ {problems.join(", ")}</span>}
                 <form className="cmd" onSubmit={runCommand}>
                   <input aria-label="Command" className="field" placeholder="Search a ticker or type a command" value={cmd} onChange={(e) => setCmd(e.target.value)} />

@@ -11,7 +11,7 @@ const COUNTRIES: Record<string, string> = { USA: "United States", GBR: "United K
 import { timeET } from "../format";
 
 type G = {
-  sessions: { slot: string; utc: string; last_run: string | null; status: string; job: string }[];
+  sessions: { slot: string; utc: string; last_run: string | null; status: string; job: string; detail?: string | null }[];
   fx: { currency: string; series: string; date: string | null; usd_per_unit: number | null }[];
   momentum_by_market: { location: string; months: number; mean_monthly?: number; t_stat?: number; replicates?: boolean; status?: string; use?: string }[];
   entitlements: { capability: string; status: string; label: string }[];
@@ -29,7 +29,10 @@ export function GlobalScreen({ tick }: { tick: number }) {
       <div className="grid2">
         <section className="panel"><h2>Scheduled jobs through the day</h2>
           <table><thead><tr><th>Market hours</th><th>Time (UTC)</th><th>Job</th><th>Last run</th><th>Status</th></tr></thead>
-            <tbody>{g.sessions.map((s) => <tr key={s.slot}><td>{SLOTS[s.slot] ?? humanize(s.slot)}</td><td>{s.utc}</td><td>{JOBS[s.job] ?? humanize(s.job)}</td><td>{s.last_run ? timeET(s.last_run) : "Not run yet"}</td><td>{s.status === "ok" || s.status === "OK" ? "✓ OK" : humanize(s.status)}</td></tr>)}</tbody></table>
+            <tbody>{g.sessions.map((s) => <tr key={s.slot}><td>{SLOTS[s.slot] ?? humanize(s.slot)}</td><td>{s.utc}</td><td>{JOBS[s.job] ?? humanize(s.job)}</td><td>{s.last_run ? timeET(s.last_run) : "Not run yet"}</td>
+              <td title={s.detail ?? ""} className={s.status === "failed" ? "loss" : s.status === "not_available" ? "warn-text" : ""}>
+                {s.status === "ok" || s.status === "OK" ? "✓ OK" : s.status === "NOT RUN" ? "Not run" : s.status === "not_available" ? "Not available" : s.status === "failed" ? "✗ Failed" : humanize(s.status)}
+                {s.detail && s.status !== "ok" ? <div className="muted small">{s.detail}</div> : null}</td></tr>)}</tbody></table>
         </section>
         <section className="panel"><h2>Exchange rates, daily</h2>
           <table><thead><tr><th>Currency</th>{adv && <th>Series</th>}<th>Date</th><th className="num">USD per unit</th></tr></thead>

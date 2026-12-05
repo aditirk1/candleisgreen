@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 
-.PHONY: setup ci test phase0
+.PHONY: setup ci test phase0 live
 
 setup:
 	python3 -m venv .venv
@@ -25,14 +25,18 @@ risk:
 	$(PY) -m candleisgreen.risk.service --port 8765 --state-dir var/demo/risk
 
 api:
-	$(PY) -m candleisgreen.api --workdir var/demo --risk-url http://127.0.0.1:8765 --port 8000 --mode manual_simulation
+	$(PY) -m candleisgreen.api --workdir var/demo --risk-url http://127.0.0.1:8765 --port 8000
 
 ui:
 	cd ui && npm install && npx vite build
 
 demo: demo-data ui
 	$(PY) -m candleisgreen.risk.service --port 8765 --state-dir var/demo/risk & \
-	$(PY) -m candleisgreen.api --workdir var/demo --risk-url http://127.0.0.1:8765 --port 8000 --mode manual_simulation
+	$(PY) -m candleisgreen.api --workdir var/demo --risk-url http://127.0.0.1:8765 --port 8000
 
 screens:
 	node ui/scripts/screens.mjs http://127.0.0.1:8000 var/screens
+
+# Real data: risk service, API and a data-only scheduler on var/live. Ctrl+C stops all three.
+live:
+	scripts/live.sh

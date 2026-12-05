@@ -17,6 +17,7 @@ from ..core.schemas import CollectionMode, Observation
 from ..core.timeutil import ensure_utc
 from ..data.instruments import CompletenessRecord, InstrumentMaster
 from ..data.pit_store import PointInTimeStore
+from ..calendars import close_local
 from .alpaca import MARKET_TZ, AlpacaData, session_close_utc
 
 BAR_FIELDS = {"o": "open", "h": "high", "l": "low", "c": "close", "v": "volume", "vw": "vwap", "n": "trade_count"}
@@ -40,14 +41,18 @@ def _bar_date(bar: dict) -> date:
 
 
 def bars_to_observations(symbol: str, instrument_id: str, exchange: str, bars: list[dict], now: datetime,
-                         mode: CollectionMode, cfg: AppConfig, synthetic: bool = False) -> list[Observation]:
+                         mode: CollectionMode, cfg: AppConfig, synthetic: bool = False,
+                         usable_not_before: datetime | None = None) -> list[Observation]:
+    """`usable_not_before` delays when a bar counts as known, for bars found late by a repair."""
     delay = timedelta(minutes=cfg.sources.alpaca.sip_delay_minutes)
     out = []
     for bar in bars:
         day = _bar_date(bar)
-        close = session_close_utc(day, cfg.sources.recorder.close_time_local)
+        close = session_close_utc(day, close_local(day, cfg.sources.recorder.close_time_local))
         available = close + delay
         usable = max(available, ensure_utc(now)) if mode is CollectionMode.LIVE else available
+        if usable_not_before is not None:
+            usable = max(usable, ensure_utc(usable_not_before))
         for key, field in BAR_FIELDS.items():
             if key not in bar:
                 continue
@@ -70,28 +75,56 @@ def _snapshot(data: AlpacaData, master: InstrumentMaster, now: datetime) -> tupl
     return mapping, exchanges, [a["symbol"] for a in active]
 
 
-def record_session(session_date: date, data: AlpacaData, store: PointInTimeStore, master: InstrumentMaster,
-                   now: datetime, cfg: AppConfig) -> RecordResult:
+@dataclass(frozen=True)
+class SessionFetch:
+    """Everything one session needs from the source, fetched before the database is opened."""
+    session_date: date
+    active: list
+    inactive: list
+    bars: dict
+    actions: dict
+    synthetic: bool
+
+
+def fetch_session(session_date: date, data: AlpacaData, now: datetime) -> SessionFetch:
+    """The network half of recording. Takes minutes for the whole universe and touches no database."""
     now = ensure_utc(now)
-    mapping, exchanges, active_symbols = _snapshot(data, master, now)
-    bars = data.daily_bars(active_symbols, session_date, session_date, now)
+    active, inactive = data.assets("active"), data.assets("inactive")
+    bars = data.daily_bars([a["symbol"] for a in active], session_date, session_date, now)
+    actions = data.corporate_actions(sorted({a["symbol"] for a in active + inactive}), session_date, session_date)
+    return SessionFetch(session_date, active, inactive, bars, actions, bool(data.synthetic))
+
+
+def write_session(f: SessionFetch, store: PointInTimeStore, master: InstrumentMaster, now: datetime, cfg: AppConfig) -> RecordResult:
+    """The database half of recording. Takes seconds. The session is marked recorded only at the end."""
+    now = ensure_utc(now)
+    mapping = master.apply_snapshot(f.active + f.inactive, now)
+    exchanges = {a["symbol"]: a.get("exchange", "") for a in f.active + f.inactive}
+    active_symbols = [a["symbol"] for a in f.active]
     local_now = now.astimezone(ZoneInfo(MARKET_TZ)).date()
-    mode = CollectionMode.LIVE if local_now == session_date else CollectionMode.BACKFILL
+    mode = CollectionMode.LIVE if local_now == f.session_date else CollectionMode.BACKFILL
     obs = []
-    for symbol, rows in bars.items():
+    for symbol, rows in f.bars.items():
         iid = mapping.get(symbol) or master.instrument_for_symbol(symbol)
         if iid is None:
             continue
-        obs += bars_to_observations(symbol, iid, exchanges.get(symbol, ""), rows, now, mode, cfg, data.synthetic)
+        obs += bars_to_observations(symbol, iid, exchanges.get(symbol, ""), rows, now, mode, cfg, f.synthetic)
     added = store.add(obs)
-    actions = master.add_actions(data.corporate_actions(list(mapping), session_date, session_date), now)
-    received = sorted(s for s, rows in bars.items() if rows)
+    actions = master.add_actions(f.actions, now)
+    received = sorted(s for s, rows in f.bars.items() if rows)
     missing = tuple(sorted(set(active_symbols) - set(received)))
     rec = CompletenessRecord(
-        session_date=session_date, source=SOURCE, session_open=bool(received), asset_list_snapshot_taken=True,
+        session_date=f.session_date, source=SOURCE, session_open=bool(received), asset_list_snapshot_taken=True,
         snapshot_taken_at=now, symbols_expected=len(active_symbols), bars_received=len(received),
         missing_symbols=missing if received else (), collection_mode=mode.value, collected_at=now)
-    return RecordResult((session_date,), added, actions, int(master.add_completeness(rec)), rec.missing_symbols)
+    return RecordResult((f.session_date,), added, actions, int(master.add_completeness(rec)), rec.missing_symbols)
+
+
+def record_session(session_date: date, data: AlpacaData, store: PointInTimeStore, master: InstrumentMaster,
+                   now: datetime, cfg: AppConfig) -> RecordResult:
+    """Fetch and write one session with a store already open. Jobs use fetch_session and write_session
+    separately so the database is held only while writing."""
+    return write_session(fetch_session(session_date, data, now), store, master, now, cfg)
 
 
 def backfill(start: date, end: date, data: AlpacaData, store: PointInTimeStore, master: InstrumentMaster,

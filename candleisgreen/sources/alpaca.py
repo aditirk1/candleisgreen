@@ -47,6 +47,48 @@ class TooEarlyError(RuntimeError):
     """The free plan only serves consolidated history that ended at least the SIP delay ago."""
 
 
+class UrlTooLongError(ValueError):
+    """A request would exceed the configured URL length. Raised before anything is sent."""
+
+
+def build_url(base_url: str, path: str, params: dict[str, Any]) -> str:
+    query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+    return f"{base_url}{path}?{query}" if query else f"{base_url}{path}"
+
+
+def symbol_batches(base_url: str, path: str, params: dict[str, Any], symbols: Iterable[str], max_symbols: int,
+                   max_url_length: int, reserve: int) -> list[list[str]]:
+    """Split symbols into batches whose full URL, with `reserve` characters kept for a page token,
+    fits `max_url_length`. Lengths are measured on the URL-encoded request, so commas and dots count
+    as encoded. Order is kept, every symbol lands in exactly one batch, and a symbol that cannot fit
+    on its own raises instead of being dropped."""
+    limit = max_url_length - reserve
+    base = len(build_url(base_url, path, {**params, "symbols": ""}))
+    sep = len(urllib.parse.quote_plus(","))
+    out: list[list[str]] = []
+    cur: list[str] = []
+    length = base
+    for sym in symbols:
+        add = len(urllib.parse.quote_plus(sym))
+        if base + add > limit:
+            raise UrlTooLongError(f"symbol {sym!r} alone makes the request longer than {limit} characters")
+        step = add + (sep if cur else 0)
+        if cur and (len(cur) >= max_symbols or length + step > limit):
+            out.append(cur)
+            cur, length, step = [], base, add
+        cur.append(sym)
+        length += step
+    if cur:
+        out.append(cur)
+    for b in out:  # the running count must agree with the real encoded URL
+        assert len(build_url(base_url, path, {**params, "symbols": ",".join(b)})) <= limit
+    return out
+
+
+def _action_key(kind: str, row: dict) -> str:
+    return f"{kind}:{row['id']}" if row.get("id") else f"{kind}:{json.dumps(row, sort_keys=True, default=str)}"
+
+
 class Transport(Protocol):
     def get(self, base_url: str, path: str, params: dict[str, Any]) -> Any: ...
 
@@ -61,13 +103,24 @@ class HttpTransport:
         self.secret = os.environ.get("APCA_API_SECRET_KEY")
         if not self.key_id or not self.secret:
             raise MissingCredentialsError("set APCA_API_KEY_ID and APCA_API_SECRET_KEY (paper keys) in the environment")
+        self.min_gap = 60.0 / cfg.max_requests_per_minute
+        self.last = 0.0
+
+    def _pace(self) -> None:
+        """Keep requests under the plan's per-minute limit, so long jobs never run into it."""
+        wait = self.min_gap - (time.monotonic() - self.last)
+        if wait > 0:
+            time.sleep(wait)
+        self.last = time.monotonic()
 
     def get(self, base_url: str, path: str, params: dict[str, Any]) -> Any:
-        query = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
-        url = f"{base_url}{path}?{query}" if query else f"{base_url}{path}"
+        url = build_url(base_url, path, params)
+        if len(url) > self.cfg.max_url_length:
+            raise UrlTooLongError(f"request URL is {len(url)} characters, over the {self.cfg.max_url_length} limit")
         headers = {"APCA-API-KEY-ID": self.key_id, "APCA-API-SECRET-KEY": self.secret, "Accept": "application/json"}
         delay = 1.0
         for attempt in range(self.cfg.max_retries + 1):
+            self._pace()
             request = urllib.request.Request(url, headers=headers)
             try:
                 with urllib.request.urlopen(request, timeout=self.cfg.request_timeout_seconds) as response:
@@ -129,22 +182,20 @@ class AlpacaData:
 
     def daily_bars(self, symbols: Iterable[str], start: date, end: date, now: datetime) -> dict[str, list[dict]]:
         """Daily bars, unadjusted, for every symbol between two session dates inclusive."""
-        end_ts = session_close_utc(end, self.close_hhmm)
+        from ..calendars import close_local
+        end_ts = session_close_utc(end, close_local(end, self.close_hhmm))
         if self.cfg.bars_feed == "sip" and end_ts > self.latest_allowed_end(now):
             raise TooEarlyError(f"bars for {end} are not free until {self.cfg.sip_delay_minutes} minutes after the close")
-        symbols = sorted(set(symbols))
+        base_params = {
+            "timeframe": "1Day", "start": start.isoformat(), "end": iso_utc(end_ts), "feed": self.cfg.bars_feed,
+            "adjustment": self.cfg.adjustment, "limit": 10000,
+        }
         out: dict[str, list[dict]] = {}
-        step = self.cfg.symbols_per_request
-        for i in range(0, len(symbols), step):
-            batch = symbols[i:i + step]
+        for batch in symbol_batches(self.cfg.data_base_url, BARS_PATH, base_params, sorted(set(symbols)),
+                                    self.cfg.symbols_per_request, self.cfg.max_url_length, self.cfg.page_token_reserve):
             token: Optional[str] = None
             while True:
-                params = {
-                    "symbols": ",".join(batch), "timeframe": "1Day", "start": start.isoformat(),
-                    "end": iso_utc(end_ts), "feed": self.cfg.bars_feed, "adjustment": self.cfg.adjustment,
-                    "limit": 10000, "page_token": token,
-                }
-                page = self.t.get(self.cfg.data_base_url, BARS_PATH, params)
+                page = self.t.get(self.cfg.data_base_url, BARS_PATH, {**base_params, "symbols": ",".join(batch), "page_token": token})
                 for symbol, bars in (page.get("bars") or {}).items():
                     out.setdefault(symbol, []).extend(bars)
                 token = page.get("next_page_token")
@@ -153,17 +204,23 @@ class AlpacaData:
         return out
 
     def corporate_actions(self, symbols: Iterable[str], start: date, end: date) -> dict[str, list[dict]]:
+        """Corporate actions for every symbol, in URL-bounded batches. Each batch is paged to its end.
+        An action returned by more than one batch (a merger names two symbols) is kept once."""
+        base_params = {"types": ",".join(ACTION_TYPES), "start": start.isoformat(), "end": end.isoformat(), "limit": 1000}
         out: dict[str, list[dict]] = {}
-        token: Optional[str] = None
-        while True:
-            params = {
-                "symbols": ",".join(sorted(set(symbols))), "types": ",".join(ACTION_TYPES),
-                "start": start.isoformat(), "end": end.isoformat(), "limit": 1000, "page_token": token,
-            }
-            page = self.t.get(self.cfg.data_base_url, ACTIONS_PATH, params)
-            for kind, rows in (page.get("corporate_actions") or {}).items():
-                out.setdefault(kind, []).extend(rows)
-            token = page.get("next_page_token")
-            if not token:
-                break
+        seen: set[str] = set()
+        for batch in symbol_batches(self.cfg.data_base_url, ACTIONS_PATH, base_params, sorted(set(symbols)),
+                                    self.cfg.symbols_per_request, self.cfg.max_url_length, self.cfg.page_token_reserve):
+            token: Optional[str] = None
+            while True:
+                page = self.t.get(self.cfg.data_base_url, ACTIONS_PATH, {**base_params, "symbols": ",".join(batch), "page_token": token})
+                for kind, rows in (page.get("corporate_actions") or {}).items():
+                    for row in rows:
+                        key = _action_key(kind, row)
+                        if key not in seen:
+                            seen.add(key)
+                            out.setdefault(kind, []).append(row)
+                token = page.get("next_page_token")
+                if not token:
+                    break
         return out
