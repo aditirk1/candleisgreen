@@ -91,23 +91,47 @@ def last_collectable_session(now: datetime, cfg: AppConfig) -> date:
     raise RuntimeError("no trading session found in the last 15 days. Check the holiday list")
 
 
-def catch_up(data: AlpacaData, store: PointInTimeStore, master: InstrumentMaster, now: datetime, cfg: AppConfig,
-             start: Optional[date] = None) -> list[date]:
-    """Record every weekday from the day after the last recorded one up to today."""
+def _Db(workdir: Path, cfg: AppConfig, read_only: bool = False):
+    from .data.db import open_db
+    return open_db(workdir, cfg, read_only)
+
+
+def _sessions_to_record(recorded: set, now: datetime, cfg: AppConfig) -> list[date]:
     end = last_collectable_session(now, cfg)
-    recorded = master.recorded_dates()
-    first = start or ((max(recorded) + timedelta(days=1)) if recorded else end)
-    done = []
-    day = first
+    day = (max(recorded) + timedelta(days=1)) if recorded else end
+    out = []
     while day <= end:
         if is_trading_day(day) and day not in recorded:
-            try:
-                recorder.record_session(day, data, store, master, now, cfg)
-                done.append(day)
-            except TooEarlyError:
-                break
+            out.append(day)
         day += timedelta(days=1)
-    return done
+    return out
+
+
+def _record_days(workdir: Path, data: AlpacaData, days: list[date], now: datetime, cfg: AppConfig) -> tuple[list[date], int]:
+    """Fetch each session with the database closed, then write it in a short open. A session that fails
+    to fetch writes nothing, and the sessions before it stay recorded."""
+    done, added = [], 0
+    for day in days:
+        try:
+            fetched = recorder.fetch_session(day, data, now)
+        except TooEarlyError:
+            break
+        with _Db(workdir, cfg) as (store, master):
+            added += recorder.write_session(fetched, store, master, now, cfg).observations_added
+        done.append(day)
+    return done, added
+
+
+def _repair(workdir: Path, data: AlpacaData, now: datetime, cfg: AppConfig) -> list[dict]:
+    from .data import coverage
+    with _Db(workdir, cfg) as (store, master):
+        plan = coverage.plan_repair(store, master, cfg)
+    out = []
+    for day, symbols, attempts in plan:
+        rows = data.daily_bars(symbols, day, day, now)
+        with _Db(workdir, cfg) as (store, master):
+            out.append(coverage.apply_repair(store, master, cfg, day, symbols, attempts, rows, now, data.synthetic))
+    return out
 
 
 def _data(cfg: AppConfig, fake: bool, now: datetime) -> AlpacaData:
@@ -127,46 +151,62 @@ def run(job: str, workdir: Path, fake: bool, now: Optional[datetime] = None, cfg
     if job == "fallback" and not heartbeat_stale(workdir, now, cfg.sources.recorder.heartbeat_max_age_hours):
         return {"ran": False, "reason": "heartbeat is fresh"}
     workdir.mkdir(parents=True, exist_ok=True)
-    store = PointInTimeStore(workdir / "pit.duckdb")
     try:
-        master = InstrumentMaster(store.connection)
-        # Correct earlier recording errors first. Idempotent, and it never deletes a row.
+        from .data import coverage
         from .data.corrections import fix_early_closes
-        corrected = fix_early_closes(store, cfg, now)
+        # Correct earlier recording errors first. Idempotent, and it never deletes a row.
+        with _Db(workdir, cfg, read_only=(job == "coverage") and (workdir / "pit.duckdb").exists()) as (store, master):
+            corrected = {} if job == "coverage" else fix_early_closes(store, cfg, now)
+            if job == "coverage":
+                return {"ran": True, "sessions": [c.__dict__ | {"session_date": c.session_date.isoformat()}
+                                                  for c in coverage.report(store, master, cfg)]}
+            recorded = master.recorded_dates()
         if job == "fix-early-closes":
             write_heartbeat(workdir / "heartbeats" / "corrections", job, "ok", now, {"corrected": corrected})
             return {"ran": True, "corrected": corrected}
-        from .data import coverage
-        if job == "coverage":
-            return {"ran": True, "sessions": [c.__dict__ | {"session_date": c.session_date.isoformat()}
-                                              for c in coverage.report(store, master, cfg)]}
         data = _data(cfg, fake, now)
         if job == "repair":
-            repaired = coverage.repair(data, store, master, cfg, now)
+            repaired = _repair(workdir, data, now, cfg)
             write_heartbeat(workdir / "heartbeats" / "repair", job, "ok", now, {"repaired": repaired})
             return {"ran": True, "repaired": repaired}
         if job == "record":
             day = last_collectable_session(now, cfg)
-            res = recorder.record_session(day, data, store, master, now, cfg)
-            detail = {"sessions": [day.isoformat()], "observations_added": res.observations_added, "corrected": corrected}
+            days, added = _record_days(workdir, data, [day], now, cfg)
+            detail = {"sessions": [d.isoformat() for d in days], "observations_added": added, "corrected": corrected}
         elif job in ("catch-up", "fallback"):
-            days = catch_up(data, store, master, now, cfg)
+            days, _ = _record_days(workdir, data, _sessions_to_record(recorded, now, cfg), now, cfg)
             detail = {"sessions": [d.isoformat() for d in days], "corrected": corrected}
         else:
             raise ValueError(f"unknown job {job}")
         # Bounded repair of recent sessions with unexplained gaps. A failure here is reported, and the
         # sessions stay marked incomplete in the coverage report. It never undoes what was recorded.
         try:
-            detail["repaired"] = coverage.repair(data, store, master, cfg, now)
+            detail["repaired"] = _repair(workdir, data, now, cfg)
         except Exception as exc:  # noqa: BLE001
             detail["repair_error"] = f"{type(exc).__name__}: {exc}"
         write_heartbeat(workdir, job, "ok", now, detail)
         return {"ran": True, **detail}
     except Exception as exc:
-        write_heartbeat(workdir, job, "failed", now, {"error": f"{type(exc).__name__}: {exc}"})
+        if job != "coverage":
+            write_heartbeat(workdir, job, "failed", now, {"error": f"{type(exc).__name__}: {exc}"})
         raise
-    finally:
-        store.close()
+
+
+def coverage_text(sessions: list[dict]) -> str:
+    """The coverage report as a plain table."""
+    if not sessions:
+        return "No recorded sessions yet."
+    names = {"outside_feed": "outside the consolidated feed", "not_tradable": "not tradable", "new_listing": "new listing",
+             "no_recent_trading": "no recent trading", "unexplained": "unexplained"}
+    lines = []
+    for c in sessions:
+        lines.append(f"{c['session_date']}  {c['state']:<11} {c['received']:>6} of {c['expected']:>6} have a bar, "
+                     f"{c['missing']} missing, {c['attempts']} repair attempts")
+        for k, v in sorted(c["reasons"].items(), key=lambda kv: -kv[1]):
+            lines.append(f"    {v:>6}  {names.get(k, k)}")
+        if c["unexplained"]:
+            lines.append(f"    unexplained, first {min(10, len(c['unexplained']))}: {', '.join(c['unexplained'][:10])}")
+    return "\n".join(lines)
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -175,7 +215,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--workdir", default="var/live")
     parser.add_argument("--fake", action="store_true", help="use the offline synthetic market")
     args = parser.parse_args(argv)
-    out = run(args.job, Path(args.workdir), args.fake)
+    from .data.pit_store import DatabaseBusyError
+    try:
+        out = run(args.job, Path(args.workdir), args.fake)
+    except DatabaseBusyError as exc:
+        print(f"Not run. {exc}.", file=sys.stderr)
+        return 2
+    if args.job == "coverage":
+        print(coverage_text(out["sessions"]))
+        return 0
     print(json.dumps(out, default=str))
     return 1 if args.job == "heartbeat" and out["stale"] else 0
 

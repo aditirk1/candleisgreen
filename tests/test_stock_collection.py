@@ -138,26 +138,30 @@ def test_record_on_a_weekend_collects_friday_not_a_closed_day(tmp_path):
     assert out["sessions"] == ["2026-11-20"] and out["observations_added"] > 0
 
 
-class FailOnActionsOnce:
-    """Wraps the offline market. The first corporate-actions request fails, like the 414 did."""
+class FailOnActions:
+    """Wraps the offline market. The n-th corporate-actions request fails, like the 414 did."""
 
-    def __init__(self, inner):
-        self.inner, self.failed, self.synthetic = inner, False, True
+    def __init__(self, inner, n=1):
+        self.inner, self.n, self.calls, self.synthetic = inner, n, 0, True
 
     def get(self, base, path, params):
-        if path == ACTIONS_PATH and not self.failed:
-            self.failed = True
-            import urllib.error
-            raise urllib.error.HTTPError(base + path, 414, "Request-URI Too Large", {}, None)
+        if path == ACTIONS_PATH:
+            self.calls += 1
+            if self.calls == self.n:
+                import urllib.error
+                raise urllib.error.HTTPError(base + path, 414, "Request-URI Too Large", {}, None)
         return self.inner.get(base, path, params)
 
 
-def test_a_failed_collection_keeps_what_it_wrote_and_a_rerun_completes_it(tmp_path, monkeypatch):
+def test_a_failed_collection_writes_nothing_for_that_session_and_a_rerun_completes_it(tmp_path, monkeypatch):
+    """Fetching happens before writing, so a session that fails to fetch leaves the database as it was.
+    Sessions recorded before the failure stay recorded. A rerun completes the rest without duplicates."""
     from candleisgreen.data.instruments import InstrumentMaster
     from candleisgreen.data.pit_store import PointInTimeStore
     from candleisgreen.sources.alpaca_fake import FakeAlpacaTransport
+    jobs.run("record", tmp_path, fake=True, now=datetime(2026, 11, 18, 22, 0, tzinfo=UTC))
     now = datetime(2026, 11, 20, 22, 0, tzinfo=UTC)
-    wrapper = FailOnActionsOnce(FakeAlpacaTransport(now=now))
+    wrapper = FailOnActions(FakeAlpacaTransport(now=now), n=2)                # 11-19 fetches, 11-20 fails
     monkeypatch.setattr(jobs, "_data", lambda cfg, fake, now: AlpacaData(wrapper, cfg.sources.alpaca, cfg.sources.recorder.close_time_local))
 
     with pytest.raises(Exception, match="414"):
@@ -166,16 +170,18 @@ def test_a_failed_collection_keeps_what_it_wrote_and_a_rerun_completes_it(tmp_pa
     assert beat["status"] == "failed" and "414" in beat["error"]       # never marked successful
     store = PointInTimeStore(tmp_path / "pit.duckdb")
     master = InstrumentMaster(store.connection)
+    assert date(2026, 11, 19) in master.recorded_dates()               # the session before the failure stays
+    assert date(2026, 11, 20) not in master.recorded_dates()           # the failed session wrote nothing
     kept = store.count()
-    assert kept > 0                                                    # bars written before the failure stay
-    assert date(2026, 11, 20) not in master.recorded_dates()           # but the session is not marked complete
     store.close()
 
     out = jobs.run("catch-up", tmp_path, fake=True, now=now)
     assert out["sessions"] == ["2026-11-20"] and jobs.read_heartbeat(tmp_path)["status"] == "ok"
     store = PointInTimeStore(tmp_path / "pit.duckdb")
-    master = InstrumentMaster(store.connection)
-    assert store.count() == kept                                       # the rerun added no duplicate bars
-    assert date(2026, 11, 20) in master.recorded_dates()
+    after = store.count()
+    assert after > kept and date(2026, 11, 20) in InstrumentMaster(store.connection).recorded_dates()
+    store.close()
     assert jobs.run("catch-up", tmp_path, fake=True, now=now)["sessions"] == []
+    store = PointInTimeStore(tmp_path / "pit.duckdb")
+    assert store.count() == after                                      # nothing duplicated
     store.close()

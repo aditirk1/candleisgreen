@@ -19,6 +19,18 @@ Each asset class now records eight levels in `config/capabilities.yaml` (entries
 
 Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA (need your credentials), CME (site did not answer), Kraken (license unconfirmed).
 
+### Database lock while make live runs, 2026-12-05
+
+`jobs coverage` failed on Aditi's computer with "Could not set lock on file pit.duckdb ... PID 12975". DuckDB lets one process write a database file, and while it writes no other process can open it, not even to read. Jobs opened the database at the start and held it through minutes of network fetching, so the coverage command, the website's reads, and even a scheduled write could fail if they met.
+
+| Change | Test |
+| --- | --- |
+| Recording fetches a whole session with the database closed (`recorder.fetch_session`), then opens it only to write (`write_session`). Repair, FRED, trials and SEC work the same way. SEC and insider filings open the database once per company | `tests/test_db_locking.py`: another process can write during the fetch (it could not before) |
+| Every job and command waits up to `sources.recorder.db_lock_wait_seconds` (300, provisional) for a busy database, then stops with a message naming the holding process | Same file, with a real second process holding the lock |
+| `jobs coverage` opens read-only, prints a plain table, and when the database stays busy prints "Not run." with the reason and exits with code 2, never a traceback | Same file |
+| Insider filings are checked for at most `sources.sec.max_issuers_per_run` issuers per run, least recently checked first. Before, the job would have walked every issuer the SEC job added | `tests/test_phase6.py` week run |
+| A session that fails to fetch writes nothing. Sessions before it stay recorded and a rerun completes the rest | `tests/test_stock_collection.py` |
+
 ### Four data blockers from the 2026-12-01 review
 
 | Blocker | What changed | Tests |
@@ -109,7 +121,7 @@ Executed after these fixes: full suite 417 passed and 8 skipped (live checks). L
 - Shared: `markets/store.py` (point-in-time store, separate from stocks), `sources/public_http.py` (read-only, host allowlist), `markets/service.py` (recording jobs), `api/assets.py` (routes), registry and API tests in `tests/test_asset_levels.py` (6).
 - Live checks in `tests/test_live_sources.py`, skipped unless `CANDLE_LIVE=1`. Crypto and CFTC passed on 2026-11-28. Options and OANDA wait for credentials.
 
-`make ci`: 459 passed, 11 skipped (the live checks). Playwright: 125 checks passed, including Focus-mode guards on every asset class view.
+`make ci`: 463 passed, 11 skipped (the live checks). Playwright: 125 checks passed, including Focus-mode guards on every asset class view.
 
 ### Waiting on you
 

@@ -6,6 +6,7 @@ Forex needs OANDA_PRACTICE_TOKEN, OANDA_PRACTICE_ACCOUNT_ID and the oanda_practi
 marked permitted. Nothing here places an order.
 """
 import os
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -157,7 +158,7 @@ def test_sec_fundamentals_ingest_and_pass_publication_time_validation(tmp_path):
                            for t in ("AAPL", "MSFT", "NVDA")], NOW)
     client = sec.SecClient(sec.HttpSecTransport(CFG.sources.sec), CFG.sources.sec)
     try:
-        out = sec.ingest_universe(client, store, master, NOW, CFG)
+        out = sec.ingest_universe(client, lambda: nullcontext((store, master)), NOW, CFG)
         assert out["fetched"] == 3 and out["failed"] == [] and out["observations_added"] > 100, out
         assert out["validation_problems"] == 0, out["examples"]
         filings = {sec.cik10(c): sec.filing_index(client.submissions(c)) for c in ("320193", "789019", "1045810")}

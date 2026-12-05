@@ -43,41 +43,50 @@ def _macro(now, workdir, cfg, fake):
 
 
 def _ownership(now, workdir, cfg, fake):
-    """Form 4 and large-holder filings for tracked SEC issuers, and 13F filings for listed managers. Research only."""
+    """Form 4 and large-holder filings for tracked SEC issuers, and 13F filings for listed managers. Research only.
+    At most `sources.sec.max_issuers_per_run` issuers per run, least recently checked first, and the database is
+    opened per issuer so a long run never locks other processes out."""
     if fake:
         return {"ran": False, "reason": "the synthetic market has no SEC issuers"}
-    from .data.pit_store import PointInTimeStore
+    from .core.timeutil import to_micros
+    from .data.db import open_db
     from .sources import ownership, sec
     try:
         client = sec.SecClient(sec.HttpSecTransport(cfg.sources.sec), cfg.sources.sec)
     except sec.MissingUserAgentError as exc:
         return {"ran": False, "status": "NOT AVAILABLE", "reason": str(exc)}
-    store = PointInTimeStore(workdir / "pit.duckdb")
-    try:
-        ciks = [r[0] for r in store.connection.execute("SELECT cik FROM issuers").fetchall()]
-        insiders = sum(ownership.ingest_insiders(client, c, store.connection, limit=10)["transactions_added"] for c in ciks)
-        managers = [ownership.ingest_13f(client, m, store.connection) for m in cfg.sources.sec.managers_13f]
-    finally:
-        store.close()
-    return {"ran": True, "issuers": len(ciks), "insider_transactions_added": insiders, "managers": len(managers)}
+    log_ddl = "CREATE TABLE IF NOT EXISTS ownership_log (cik VARCHAR NOT NULL, checked_at BIGINT NOT NULL)"
+    with open_db(workdir, cfg) as (store, _):
+        store.connection.execute(log_ddl).fetchall()
+        ciks = [r[0] for r in store.connection.execute(
+            "SELECT i.cik FROM issuers i LEFT JOIN (SELECT cik, max(checked_at) AS t FROM ownership_log GROUP BY cik) l "
+            "ON i.cik = l.cik ORDER BY l.t NULLS FIRST, i.cik LIMIT ?", [cfg.sources.sec.max_issuers_per_run]).fetchall()]
+    insiders, failed = 0, []
+    for c in ciks:
+        try:
+            with open_db(workdir, cfg) as (store, _):
+                insiders += ownership.ingest_insiders(client, c, store.connection, limit=10)["transactions_added"]
+                store.connection.execute("INSERT INTO ownership_log VALUES (?, ?)", [c, to_micros(now)]).fetchall()
+        except Exception as exc:  # noqa: BLE001
+            failed.append(f"{c}: {type(exc).__name__}")
+    managers = []
+    for m in cfg.sources.sec.managers_13f:
+        with open_db(workdir, cfg) as (store, _):
+            managers.append(ownership.ingest_13f(client, m, store.connection))
+    return {"ran": True, "issuers": len(ciks), "insider_transactions_added": insiders, "failed": failed[:10], "managers": len(managers)}
 
 
 def _sec_fundamentals(now, workdir, cfg, fake):
     """Company financials from SEC XBRL for recorded US-listed issuers, a bounded number per run."""
     if fake:
         return {"ran": False, "status": "NOT AVAILABLE", "reason": "the synthetic market has no SEC issuers"}
-    from .data.instruments import InstrumentMaster
-    from .data.pit_store import PointInTimeStore
+    from .data.db import open_db
     from .sources import sec
     try:
         client = sec.SecClient(sec.HttpSecTransport(cfg.sources.sec), cfg.sources.sec)
     except sec.MissingUserAgentError as exc:
         return {"ran": False, "status": "NOT AVAILABLE", "reason": str(exc)}
-    store = PointInTimeStore(workdir / "pit.duckdb")
-    try:
-        return sec.ingest_universe(client, store, InstrumentMaster(store.connection), now, cfg)
-    finally:
-        store.close()
+    return sec.ingest_universe(client, lambda: open_db(workdir, cfg), now, cfg)
 
 
 def _trials(now, workdir, cfg, fake):

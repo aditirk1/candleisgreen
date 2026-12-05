@@ -61,11 +61,10 @@ def refresh_macro(workdir: Path, now: datetime, cfg, fake: bool) -> dict:
         except macro.MissingApiKeyError as exc:
             return {"status": "NOT AVAILABLE", "reason": str(exc)}
         series = list(fc.series)
-    store = PointInTimeStore(workdir / "pit.duckdb")
-    try:
-        counts = macro.refresh(store, transport, fc.model_copy(update={"series": tuple(series)}), now)
-    finally:
-        store.close()
+    from .data.db import open_db
+    fetched = {s.id: macro.to_observations(s.id, macro.all_vintages(transport, s.id), fc, s.license, now) for s in series}
+    with open_db(workdir, cfg) as (store, _):                                 # opened only to write
+        counts = {sid: store.add(obs) for sid, obs in fetched.items()}
     return {"status": "OK", "added": counts, "synthetic": fake}
 
 
@@ -78,13 +77,13 @@ def refresh_trials(workdir: Path, now: datetime, cfg, fake: bool) -> dict:
     from .data.pit_store import PointInTimeStore
     from .sources import trials
 
+    from .data.db import open_db
     transport = trials.FixtureTrialsTransport(TRIALS_FIXTURES) if fake else trials.HttpTrialsTransport(cfg.sources.trials)
-    store = PointInTimeStore(workdir / "pit.duckdb")
-    try:
-        out = trials.record(store.connection, transport, InstrumentMaster(store.connection),
-                            tuple(cfg.universe.research_universes["biotech"].sic_codes), cfg.sources.trials, now)
-    finally:
-        store.close()
+    with open_db(workdir, cfg) as (store, master):
+        names = trials.biotech_names(master, tuple(cfg.universe.research_universes["biotech"].sic_codes), now)
+    studies = trials.fetch_studies(transport, names, cfg.sources.trials)      # database closed while fetching
+    with open_db(workdir, cfg) as (store, master):
+        out = trials.store_studies(store.connection, studies, now)
     return {**out, "synthetic": fake}
 
 

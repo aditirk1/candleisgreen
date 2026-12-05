@@ -170,10 +170,20 @@ def ff12_for(sic: Any, industries: list[dict]) -> tuple[str, str]:
     return (hits[0] if hits else "Other"), "known"
 
 
+def fetch_issuer(client: SecClient, cik: str) -> tuple[dict, dict]:
+    """Network only: the issuer's filing list and company facts."""
+    return client.submissions(cik), client.companyfacts(cik)
+
+
 def ingest_issuer(client: SecClient, cik: str, ticker: Optional[str], store, master: InstrumentMaster, now: datetime,
                   cfg: AppConfig) -> dict:
-    subs = client.submissions(cik)
-    facts = client.companyfacts(cik)
+    subs, facts = fetch_issuer(client, cik)
+    return write_issuer(cik, ticker, subs, facts, store, master, now, cfg)
+
+
+def write_issuer(cik: str, ticker: Optional[str], subs: dict, facts: dict, store, master: InstrumentMaster, now: datetime,
+                 cfg: AppConfig) -> dict:
+    """Database only: facts, name, profile and industry for one issuer."""
     filings = filing_index(subs)
     iid = master.map_issuer(cik10(cik), ticker or (subs.get("tickers") or [None])[0], now)
     added = store.add(facts_to_observations(cik, iid, facts, filings, now, cfg))
@@ -197,35 +207,42 @@ CREATE TABLE IF NOT EXISTS sec_ingest_log (
 """
 
 
-def ingest_universe(client: "SecClient", store, master: InstrumentMaster, now: datetime, cfg: AppConfig,
-                    limit: Optional[int] = None) -> dict:
+def ingest_universe(client: "SecClient", db, now: datetime, cfg: AppConfig, limit: Optional[int] = None) -> dict:
     """Company financials for recorded US-listed tickers that SEC maps to a CIK. Issuers never fetched come
     first, then the least recently fetched, at most `limit` per run. One issuer's failure is logged and the
-    rest continue. Every stored fact is then checked by data.validation.validate_sec."""
+    rest continue. Every stored fact is then checked by data.validation.validate_sec.
+    `db()` returns a context manager giving (store, master). It is opened only to read the candidates and
+    to write each issuer, never while fetching, so other processes are not locked out for the whole run."""
     from ..core.timeutil import to_micros
     from ..data.validation import validate_sec
-    conn = store.connection
-    conn.execute(_LOG_DDL).fetchall()
     limit = limit or cfg.sources.sec.max_issuers_per_run
     us = set(cfg.markets.us_exchanges)
-    symbols = sorted({s for s, e in conn.execute("SELECT DISTINCT symbol, exchange FROM symbol_history").fetchall() if e in us})
     ciks = client.tickers()
+    with db() as (store, _):
+        conn = store.connection
+        conn.execute(_LOG_DDL).fetchall()
+        symbols = sorted({s for s, e in conn.execute("SELECT DISTINCT symbol, exchange FROM symbol_history").fetchall() if e in us})
+        last = dict(conn.execute("SELECT cik, max(ingested_at) FROM sec_ingest_log WHERE status = 'ok' GROUP BY cik").fetchall())
     candidates = [(s, ciks[s]) for s in symbols if s in ciks]
-    last = dict(conn.execute("SELECT cik, max(ingested_at) FROM sec_ingest_log WHERE status = 'ok' GROUP BY cik").fetchall())
     candidates.sort(key=lambda sc: (last.get(sc[1]) is not None, last.get(sc[1]) or 0, sc[0]))
     done, failed, added = [], [], 0
     filings_by_cik: dict[str, dict] = {}
     for sym, cik in candidates[:limit]:
         try:
-            subs = client.submissions(cik)
+            subs, facts = fetch_issuer(client, cik)                      # database closed while fetching
             filings_by_cik[cik10(cik)] = filing_index(subs)
-            out = ingest_issuer(client, cik, sym, store, master, now, cfg)
+            with db() as (store, master):
+                out = write_issuer(cik, sym, subs, facts, store, master, now, cfg)
+                store.connection.execute("INSERT INTO sec_ingest_log VALUES (?,?,?,?,?,?)",
+                                         [cik10(cik), sym, to_micros(now), out["observations_added"], "ok", None]).fetchall()
             added += out["observations_added"]
-            conn.execute("INSERT INTO sec_ingest_log VALUES (?,?,?,?,?,?)", [cik10(cik), sym, to_micros(now), out["observations_added"], "ok", None]).fetchall()
             done.append(sym)
         except Exception as exc:  # noqa: BLE001
-            conn.execute("INSERT INTO sec_ingest_log VALUES (?,?,?,?,?,?)", [cik10(cik), sym, to_micros(now), 0, "failed", f"{type(exc).__name__}: {exc}"[:300]]).fetchall()
+            with db() as (store, _):
+                store.connection.execute("INSERT INTO sec_ingest_log VALUES (?,?,?,?,?,?)",
+                                         [cik10(cik), sym, to_micros(now), 0, "failed", f"{type(exc).__name__}: {exc}"[:300]]).fetchall()
             failed.append(f"{sym}: {type(exc).__name__}")
-    problems = validate_sec(store, filings_by_cik)
+    with db() as (store, _):
+        problems = validate_sec(store, filings_by_cik)
     return {"issuers_mapped": len(candidates), "fetched": len(done), "failed": failed[:10], "observations_added": added,
             "validation_problems": len(problems), "examples": problems[:5]}

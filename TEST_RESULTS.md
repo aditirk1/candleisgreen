@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-12-01, **459 passed, 11 skipped, 0 failed** on Python 3.13. The 11 skipped are live source checks. The 8 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-12-05, **463 passed, 11 skipped, 0 failed** on Python 3.13. The 11 skipped are live source checks. The 8 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 
@@ -14,6 +14,11 @@ uses invented values in a source's documented format and is not evidence the liv
 
 `.venv/bin/python -m pytest`: **412 passed, 8 skipped, 0 failed**.
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
+
+### Database locking, 2026-12-05
+
+Full suite **463 passed, 11 skipped, 0 failed**. New: `tests/test_db_locking.py`, 4 tests with a real second process holding the database. `test_recording_does_not_hold_the_database_while_fetching` fails on the previous job code and passes now. `tests/test_stock_collection.py` rerun test rewritten for fetch-then-write.
+Live checks: **7 passed, 4 skipped**, including the SEC ingestion after its signature change.
 
 ### Four data blockers, 2026-12-01
 

@@ -123,28 +123,37 @@ def report(store: PointInTimeStore, master: InstrumentMaster, cfg: AppConfig, se
     return [c for d in days if (c := session(store, master, cfg, d)) is not None]
 
 
-def repair(data, store: PointInTimeStore, master: InstrumentMaster, cfg: AppConfig, now: datetime) -> list[dict]:
-    """Re-request unexplained missing symbols for recent incomplete sessions, once per call."""
+def plan_repair(store: PointInTimeStore, master: InstrumentMaster, cfg: AppConfig) -> list[tuple[date, list[str], int]]:
+    """(session, unexplained symbols, attempts so far) for each recent incomplete session. Reads only."""
+    return [(c.session_date, c.unexplained, c.attempts) for c in report(store, master, cfg, cfg.sources.recorder.repair_window_sessions)
+            if c.state == "incomplete"]
+
+
+def apply_repair(store: PointInTimeStore, master: InstrumentMaster, cfg: AppConfig, day: date, requested: list[str], attempts: int,
+                 rows: dict, now: datetime, synthetic: bool) -> dict:
+    """Write what a re-request found and record the attempt. Late bars count from `now`."""
     from ..sources.recorder import SOURCE, bars_to_observations
-    out = []
-    for cov in report(store, master, cfg, cfg.sources.recorder.repair_window_sessions):
-        if cov.state != "incomplete":
+    found = sorted(s for s, r in rows.items() if r and s in requested)
+    obs = []
+    for sym in found:
+        iid = master.instrument_for_symbol(sym)
+        if iid is None:
             continue
-        day = cov.session_date
-        rows = data.daily_bars(cov.unexplained, day, day, now)
-        obs = []
-        found = sorted(s for s, r in rows.items() if r)
-        for sym in found:
-            iid = master.instrument_for_symbol(sym)
-            exch = _first_ts(store.connection.execute("SELECT exchange FROM symbol_history WHERE symbol = ? ORDER BY last_seen_at DESC LIMIT 1", [sym]).fetchall()) or ""
-            obs += bars_to_observations(sym, iid, exch, rows[sym], now, CollectionMode.BACKFILL, cfg, data.synthetic, usable_not_before=now)
-        added = store.add(obs)
-        last = _latest(master, day)
-        still = tuple(sorted(set(s for s in (last["missing_symbols"] or "").split(",") if s) - set(found)))
-        master.add_completeness(CompletenessRecord(
-            session_date=day, source=SOURCE, session_open=True, asset_list_snapshot_taken=last["asset_list_snapshot_taken"],
-            snapshot_taken_at=from_micros(last["snapshot_taken_at"]) if last["snapshot_taken_at"] else None,
-            symbols_expected=last["symbols_expected"], bars_received=last["bars_received"] + len(found),
-            missing_symbols=still, collection_mode=f"repair-{cov.attempts + 1}", collected_at=ensure_utc(now)))
-        out.append({"session": day.isoformat(), "requested": len(cov.unexplained), "found": len(found), "observations_added": added})
-    return out
+        exch = _first_ts(store.connection.execute("SELECT exchange FROM symbol_history WHERE symbol = ? ORDER BY last_seen_at DESC LIMIT 1", [sym]).fetchall()) or ""
+        obs += bars_to_observations(sym, iid, exch, rows[sym], now, CollectionMode.BACKFILL, cfg, synthetic, usable_not_before=now)
+    added = store.add(obs)
+    last = _latest(master, day)
+    still = tuple(sorted(set(s for s in (last["missing_symbols"] or "").split(",") if s) - set(found)))
+    master.add_completeness(CompletenessRecord(
+        session_date=day, source=SOURCE, session_open=True, asset_list_snapshot_taken=last["asset_list_snapshot_taken"],
+        snapshot_taken_at=from_micros(last["snapshot_taken_at"]) if last["snapshot_taken_at"] else None,
+        symbols_expected=last["symbols_expected"], bars_received=last["bars_received"] + len(found),
+        missing_symbols=still, collection_mode=f"repair-{attempts + 1}", collected_at=ensure_utc(now)))
+    return {"session": day.isoformat(), "requested": len(requested), "found": len(found), "observations_added": added}
+
+
+def repair(data, store: PointInTimeStore, master: InstrumentMaster, cfg: AppConfig, now: datetime) -> list[dict]:
+    """Re-request unexplained missing symbols for recent incomplete sessions, once per call, with the store
+    held throughout. Jobs use plan_repair and apply_repair so the store is closed while fetching."""
+    return [apply_repair(store, master, cfg, day, syms, attempts, data.daily_bars(syms, day, day, now), now, data.synthetic)
+            for day, syms, attempts in plan_repair(store, master, cfg)]

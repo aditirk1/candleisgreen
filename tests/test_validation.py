@@ -3,6 +3,7 @@
 SEC fixtures are trimmed real EDGAR responses for Apple fetched 2026-11-24 (recorded). FRED fixtures
 are constructed in FRED's documented shape (documented_shape).
 """
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -31,10 +32,10 @@ def sec_store(tmp_path):
 @pytest.mark.recorded
 def test_sec_universe_ingests_us_listed_issuers_and_every_fact_passes_validation(tmp_path):
     store, master, client = sec_store(tmp_path)
-    out = sec.ingest_universe(client, store, master, NOW, CFG)
+    out = sec.ingest_universe(client, lambda: nullcontext((store, master)), NOW, CFG)
     assert out["issuers_mapped"] == 1 and out["fetched"] == 1 and out["failed"] == []   # OTC listing left out
     assert out["observations_added"] > 0 and out["validation_problems"] == 0
-    again = sec.ingest_universe(client, store, master, NOW + timedelta(days=1), CFG)
+    again = sec.ingest_universe(client, lambda: nullcontext((store, master)), NOW + timedelta(days=1), CFG)
     assert again["observations_added"] == 0 and again["validation_problems"] == 0
     log = store.connection.execute("SELECT ticker, status FROM sec_ingest_log ORDER BY ingested_at").fetchall()
     assert log == [("AAPL", "ok"), ("AAPL", "ok")]
@@ -44,7 +45,7 @@ def test_sec_universe_ingests_us_listed_issuers_and_every_fact_passes_validation
 @pytest.mark.recorded
 def test_sec_validation_catches_a_fact_usable_before_its_filing_was_accepted(tmp_path):
     store, master, client = sec_store(tmp_path)
-    sec.ingest_universe(client, store, master, NOW, CFG)
+    sec.ingest_universe(client, lambda: nullcontext((store, master)), NOW, CFG)
     filings = {sec.cik10("320193"): sec.filing_index(client.submissions("320193"))}
     assert validate_sec(store, filings) == []
     rows = store.connection.execute("SELECT observation_id, source_ref FROM observations WHERE vendor = 'sec'").fetchall()

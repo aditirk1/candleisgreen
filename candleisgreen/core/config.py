@@ -245,6 +245,7 @@ class RecorderConfig(_Section):
     coverage_lookback_sessions: int = Field(gt=0)
     repair_max_attempts: int = Field(ge=0)
     repair_window_sessions: int = Field(gt=0)
+    db_lock_wait_seconds: float = Field(ge=0)
 
 
 class SecSourceConfig(_Section):

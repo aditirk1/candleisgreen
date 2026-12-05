@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Iterable, Optional, Sequence
 
 import duckdb
 import pyarrow as pa
@@ -154,9 +154,41 @@ class AsOfView:
         return out
 
 
+class DatabaseBusyError(RuntimeError):
+    """Another process holds the database file. DuckDB lets one process write, and nobody else open the
+    file while it does. The message names the process when DuckDB reports it."""
+
+    def __init__(self, path: str, holder: Optional[str], waited: float):
+        self.holder = holder
+        who = f"process {holder}" if holder else "another process"
+        super().__init__(f"{path} is in use by {who}. Usually a CandleIsGreen job is writing (make live collects data on "
+                         f"schedule). Waited {waited:.0f} seconds. Try again when that job finishes")
+
+
+def _connect(path: str, read_only: bool, wait_seconds: float) -> duckdb.DuckDBPyConnection:
+    """Open with retries while another process holds the lock, for at most `wait_seconds`."""
+    import re
+    import time
+    start, delay = time.monotonic(), 0.25
+    while True:
+        try:
+            return duckdb.connect(path, read_only=read_only)
+        except duckdb.IOException as exc:
+            text = str(exc)
+            if "lock" not in text.lower():
+                raise
+            waited = time.monotonic() - start
+            if waited >= wait_seconds:
+                m = re.search(r"\(PID (\d+)\)", text)
+                raise DatabaseBusyError(path, m.group(1) if m else None, waited) from exc
+            time.sleep(min(delay, max(0.0, wait_seconds - waited)))
+            delay = min(delay * 2, 5.0)
+
+
 class PointInTimeStore:
-    def __init__(self, path: str | Path = ":memory:", read_only: bool = False):
-        self._conn = duckdb.connect(str(path), read_only=read_only)
+    def __init__(self, path: str | Path = ":memory:", read_only: bool = False, lock_wait_seconds: float = 0.0):
+        """`lock_wait_seconds` is how long to keep trying while another process holds the file."""
+        self._conn = _connect(str(path), read_only, lock_wait_seconds)
         if not read_only:
             self._conn.execute(_DDL).fetchall()
             self._conn.execute(_SUPERSEDED_DDL).fetchall()

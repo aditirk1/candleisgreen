@@ -123,31 +123,41 @@ def biotech_names(master: InstrumentMaster, sic_codes: tuple[int, ...], when: da
 
 def record(conn, transport, master: InstrumentMaster, sic_codes: tuple[int, ...], cfg: TrialsSourceConfig,
            now: datetime) -> dict:
-    """One forward snapshot. Stores only trials whose content changed. Safe to rerun."""
+    """One forward snapshot with the store held throughout. Jobs use fetch_studies and store_studies so
+    the store is closed while fetching. Stores only trials whose content changed. Safe to rerun."""
+    names = biotech_names(master, sic_codes, ensure_utc(now))
+    return store_studies(conn, fetch_studies(transport, names, cfg), now) | {"companies": len(names)}
+
+
+def fetch_studies(transport, names: dict, cfg: TrialsSourceConfig) -> dict[str, list[dict]]:
+    """Network only: every study for each company's names, keyed by instrument."""
+    return {iid: [s for name in entity_names for s in fetch(transport, name, cfg.page_size)] for iid, entity_names in names.items()}
+
+
+def store_studies(conn, studies: dict[str, list[dict]], now: datetime) -> dict:
+    """Database only: store each study whose content changed since its last snapshot."""
     for stmt in _DDL.strip().split(";"):
         if stmt.strip():
             conn.execute(stmt).fetchall()
     now = ensure_utc(now)
-    names = biotech_names(master, sic_codes, now)
     added, seen = 0, 0
-    for iid, entity_names in names.items():
-        for name in entity_names:
-            for study in fetch(transport, name, cfg.page_size):
-                row = flatten(study)
-                if not row["nct_id"]:
-                    continue
-                seen += 1
-                h = _hash(row)
-                last = conn.execute("SELECT content_hash FROM trial_snapshots WHERE nct_id = ? "
-                                    "ORDER BY observed_at DESC LIMIT 1", [row["nct_id"]]).fetchall()
-                if last and last[0][0] == h:
-                    continue
-                conn.execute("INSERT OR REPLACE INTO trial_snapshots VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                             [row["nct_id"], iid, to_micros(now), h, row["title"], row["overall_status"], row["phases"],
-                              row["lead_sponsor"], row["primary_completion"], row["primary_completion_type"],
-                              row["last_update_posted"], row["enrollment"], row["primary_outcomes"], row["conditions"]]).fetchall()
-                added += 1
-    return {"companies": len(names), "trials_seen": seen, "snapshots_added": added}
+    for iid, found in studies.items():
+        for study in found:
+            row = flatten(study)
+            if not row["nct_id"]:
+                continue
+            seen += 1
+            h = _hash(row)
+            last = conn.execute("SELECT content_hash FROM trial_snapshots WHERE nct_id = ? "
+                                "ORDER BY observed_at DESC LIMIT 1", [row["nct_id"]]).fetchall()
+            if last and last[0][0] == h:
+                continue
+            conn.execute("INSERT OR REPLACE INTO trial_snapshots VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         [row["nct_id"], iid, to_micros(now), h, row["title"], row["overall_status"], row["phases"],
+                          row["lead_sponsor"], row["primary_completion"], row["primary_completion_type"],
+                          row["last_update_posted"], row["enrollment"], row["primary_outcomes"], row["conditions"]]).fetchall()
+            added += 1
+    return {"companies": len(studies), "trials_seen": seen, "snapshots_added": added}
 
 
 def _rows(conn, sql: str, args: list) -> list[dict]:
