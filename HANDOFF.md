@@ -204,6 +204,12 @@ Save your keys once, outside the repository, so updates never remove them. It as
 scripts/keys.sh
 ```
 
+To see which keys are saved and which are loaded in the current terminal (prints SET or NOT SET, never the values, works the same in zsh and bash):
+
+```
+scripts/keys.sh --check
+```
+
 Read-only paper account check (needs the paper keys in the environment, sends no order):
 
 ```
