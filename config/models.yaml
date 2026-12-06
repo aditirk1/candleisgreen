@@ -16,3 +16,17 @@ models:
     family: trend
     data_licenses: [alpaca_market_data]
     note: Level A baseline. Phase 1 pipeline test in the simulator. No evidence tier yet
+  intraday_momentum:
+    version: "1.0.0"
+    level: A
+    tier: 0
+    family: intraday
+    data_licenses: [alpaca_market_data]
+    note: "Continuous trading, US regular session. Gao, Han, Li and Zhou (2018), Market intraday momentum. Simulator only, no evidence tier"
+  crypto_trend:
+    version: "1.0.0"
+    level: A
+    tier: 0
+    family: trend
+    data_licenses: [alpaca_market_data]
+    note: "Continuous trading, crypto around the clock. Liu and Tsyvinski (2021), Risks and Returns of Cryptocurrency. Practice account only, no evidence tier"

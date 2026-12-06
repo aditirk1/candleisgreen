@@ -277,11 +277,18 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             attention.append({"severity": "critical", "text": "Price data job missed its schedule. Decisions use old prices", "screen": "global"})
         if journal.last_reconciliation() is False:
             attention.append({"severity": "critical", "text": "Broker and journal positions do not match. Trading is paused", "screen": "execution"})
-        props = journal.proposals()
+        from ..intraday import INTRADAY_MODELS
+        everything = journal.proposals()
+        props = [p for p in everything if p.model_id not in INTRADAY_MODELS]
         latest = max((p.session_date for p in props), default=None)
         waiting = [p for p in props if p.session_date == latest and p.status == "proposed"]
         if waiting and cfg.execution.mode in ("manual_simulation", "broker_paper_approval"):
             attention.append({"severity": "action", "text": f"{len(waiting)} proposals for {latest} wait for your approval", "screen": "execution"})
+        quick = [p for p in everything if p.model_id in INTRADAY_MODELS and p.status == "proposed"]
+        if quick:
+            attention.append({"severity": "action", "screen": "execution",
+                              "text": f"{len(quick)} continuous trading proposals wait for your approval. "
+                                      f"Each expires {cfg.intraday.proposal_ttl_minutes} minutes after it is made"})
         blocked = [p for p in props if p.session_date == latest and p.status == "blocked"]
         if blocked:
             attention.append({"severity": "info", "text": f"{len(blocked)} orders for {latest} were blocked by the risk service: "
@@ -322,16 +329,62 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             "positions": acct["positions"],
         }
 
+    def continuous_view() -> dict:
+        """Continuous trading now: the US session phase, both strategies, intraday orders and recent checks."""
+        from ..intraday import CRYPTO_TREND, INTRADAY_MODELS, MOMENTUM
+        from ..intraday.engine import Log
+        from ..intraday.sessions import us_phase
+        from ..intraday.strategies import CRYPTO_SOURCE, MOMENTUM_SOURCE
+        from ..jobs import read_heartbeat
+        now = clock()
+        props = [p for p in journal.proposals() if p.model_id in INTRADAY_MODELS]
+        recent = []
+        if (workdir / "intraday.sqlite").exists():
+            log = Log(workdir / "intraday.sqlite")
+            try:
+                recent = log.recent(20)
+            finally:
+                log.close()
+        m, c = cfg.intraday.momentum, cfg.intraday.crypto_trend
+        beat = read_heartbeat(workdir / "heartbeats" / "intraday") or {}
+        return {
+            "us_phase": us_phase(now, cfg), "last_tick": beat.get("finished_at"), "tick_status": beat.get("status", "NOT RUN"),
+            "tick_seconds": cfg.intraday.tick_seconds, "proposal_ttl_minutes": cfg.intraday.proposal_ttl_minutes,
+            "strategies": [
+                {"model": MOMENTUM, "enabled": m.enabled, "market": f"{m.symbol}, US regular session", "source": MOMENTUM_SOURCE,
+                 "rule": (f"At {m.entry_minutes_before_close} minutes before the close, buy {m.target_weight:.0%} of the account in {m.symbol} "
+                          f"when the return from the previous close to {m.signal_minutes_after_open} minutes after the open is positive"
+                          + (", or sell short when it is negative" if m.allow_short else "") +
+                          f". Close the position {m.exit_minutes_before_close} minutes before the close"),
+                 "account": "Simulator, through the risk service"},
+                {"model": CRYPTO_TREND, "enabled": c.enabled, "market": ", ".join(c.symbols) + ", around the clock", "source": CRYPTO_SOURCE,
+                 "rule": (f"Every {c.check_every_minutes} minutes, hold {c.target_weight:.1%} of the practice account in each pair whose "
+                          f"past {c.lookback_days} days' return is positive, and none otherwise. Never short"),
+                 "account": "Crypto practice account and its own checks"},
+            ],
+            "evidence": "Neither strategy has an evidence tier here yet. Both follow a published result and trade in practice accounts only",
+            "history_test": (json.loads((workdir / "intraday" / "momentum_backtest.json").read_text())
+                             if (workdir / "intraday" / "momentum_backtest.json").exists() else None),
+            "approval_queue": [p for p in props if p.status == "proposed"],
+            "orders": [p for p in props if p.status != "proposed"][-30:],
+            "log": recent,
+        }
+
     @app.get("/api/execution")
     def execution():
-        props = journal.proposals()
+        from ..intraday import INTRADAY_MODELS
+        props = [p for p in journal.proposals() if p.model_id not in INTRADAY_MODELS]
         latest = max((p.session_date for p in props), default=None)
         session = [p for p in props if p.session_date == latest]
         def row(p):
             return {"proposal_id": p.proposal_id, "symbol": p.symbol, "side": p.side, "quantity": p.quantity,
                     "signal_strength": p.signal_strength, "model": f"{p.model_id} {p.model_version}",
-                    "status": p.status, "reason": p.reason, "session_date": p.session_date}
+                    "status": p.status, "reason": p.reason, "session_date": p.session_date, "created_at": p.created_at}
+        cont = continuous_view()
+        cont["approval_queue"] = [row(p) for p in cont["approval_queue"]]
+        cont["orders"] = [row(p) for p in reversed(cont["orders"])]
         return {
+            "continuous": cont,
             "venue": venue, "session_date": latest, "kill_switch": risk_state()["kill_switch"],
             "approval_queue": [row(p) for p in session if p.status == "proposed"],
             "orders": [row(p) for p in session if p.status != "proposed"],

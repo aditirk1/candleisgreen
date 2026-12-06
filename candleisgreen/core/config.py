@@ -225,6 +225,43 @@ class ExecutionConfig(_Section):
         return self
 
 
+class MomentumConfig(_Section):
+    enabled: bool
+    symbol: str
+    signal_minutes_after_open: int = Field(gt=0)
+    entry_minutes_before_close: int = Field(gt=0)
+    exit_minutes_before_close: int = Field(gt=0)
+    target_weight: float = Field(gt=0, le=1)
+    allow_short: bool
+    backtest_cost_bps_round_trip: float = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _exit_after_entry(self) -> "MomentumConfig":
+        if self.exit_minutes_before_close >= self.entry_minutes_before_close:
+            raise ValueError("the exit must come after the entry")
+        return self
+
+
+class CryptoTrendConfig(_Section):
+    enabled: bool
+    symbols: tuple[str, ...] = Field(min_length=1)
+    lookback_days: int = Field(gt=0)
+    check_every_minutes: int = Field(gt=0)
+    target_weight: float = Field(gt=0, le=1)
+    rebalance_band: float = Field(gt=0, le=1)
+
+
+class IntradayConfig(_Section):
+    tick_seconds: int = Field(ge=10)
+    proposal_ttl_minutes: int = Field(gt=0)
+    premarket_start_local: str
+    afterhours_minutes_after_close: int = Field(ge=0)
+    pdt_min_equity_usd: float = Field(ge=0)
+    pdt_max_day_trades_5d: int = Field(ge=0)
+    momentum: MomentumConfig
+    crypto_trend: CryptoTrendConfig
+
+
 class AlpacaSourceConfig(_Section):
     trading_base_url: str
     data_base_url: str
@@ -475,9 +512,14 @@ class AppConfig(_Section):
     markets: MarketsConfig
     teaching: TeachingConfig
     assets: AssetsConfig
+    intraday: IntradayConfig
 
     @model_validator(mode="after")
     def _sizing_inside_hard_limits(self) -> "AppConfig":
+        if self.intraday.momentum.target_weight > self.risk.hard_limits.max_position_pct_equity:
+            raise ValueError("intraday.momentum.target_weight is over the hard position limit")
+        if self.intraday.crypto_trend.target_weight * (1 + self.intraday.crypto_trend.rebalance_band) > self.assets.crypto.risk.max_position_pct_equity:
+            raise ValueError("intraday.crypto_trend.target_weight plus its band is over the crypto position limit")
         if self.sizing.target_weight_per_name > self.risk.hard_limits.max_position_pct_equity:
             raise ValueError("sizing.target_weight_per_name exceeds the hard position limit")
         if not self.sources.alpaca.trading_base_url.startswith("https://paper-api."):

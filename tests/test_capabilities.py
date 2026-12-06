@@ -15,7 +15,7 @@ def test_map_loads_and_every_gap_has_a_reason():
 
 
 @pytest.mark.parametrize("name", [
-    "options_trading", "realtime_consolidated_quotes", "intraday_trading",
+    "options_trading", "realtime_consolidated_quotes",
     "analyst_consensus_estimates", "licensed_news", "non_us_execution",
 ])
 def test_features_without_free_data_are_refused(name):
@@ -45,3 +45,9 @@ def test_a_gap_without_a_reason_is_rejected():
         Capability(status="limited", sources=("x",))
     with pytest.raises(KeyError):
         load_capabilities().get("crystal_ball")
+
+
+def test_intraday_trading_is_limited_to_the_simulator():
+    """Aditi chose continuous trading on 2026-12-06 (D-158). It runs in practice accounts only."""
+    cap = load_capabilities().capabilities["intraday_trading"]
+    assert cap.status is Status.LIMITED and "Simulator only" in cap.reason

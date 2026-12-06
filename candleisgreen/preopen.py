@@ -24,8 +24,9 @@ def run(session_date: date, now: datetime, decision_time: datetime, journal: Jou
     halted = set(halted)
     unchecked = dict(unchecked or {})
     cancelled = []
+    from .intraday import INTRADAY_MODELS
     for p in journal.proposals(session_date):
-        if p.side not in RISK_INCREASING or p.status not in ("proposed", "approved"):
+        if p.side not in RISK_INCREASING or p.status not in ("proposed", "approved") or p.model_id in INTRADAY_MODELS:
             continue
         reasons = []
         if p.symbol in halted:
@@ -105,7 +106,9 @@ def scheduled(now: datetime, workdir, cfg, fake: bool, assets_source=None, sec_c
     from .data.snapshot import memory_copy
     store, master = memory_copy(workdir, cfg, [], fields=())
     try:
-        buys = {p.symbol for p in journal.proposals(session) if p.side in RISK_INCREASING and p.status in ("proposed", "approved")}
+        from .intraday import INTRADAY_MODELS
+        buys = {p.symbol for p in journal.proposals(session) if p.side in RISK_INCREASING and p.status in ("proposed", "approved")
+                and p.model_id not in INTRADAY_MODELS}
         halted, unchecked = set(), {}
         try:
             if assets_source is None:

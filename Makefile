@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 
-.PHONY: setup ci test phase0 live
+.PHONY: setup ci test phase0 live trade
 
 setup:
 	python3 -m venv .venv
@@ -40,3 +40,7 @@ screens:
 # Real data: risk service, API and a data-only scheduler on var/live. Ctrl+C stops all three.
 live:
 	scripts/live.sh
+
+# Same as live, plus the trading jobs: daily decision and execution, and continuous trading every minute.
+trade:
+	TRADING=1 scripts/live.sh

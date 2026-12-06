@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Starts CandleIsGreen on real data: the risk service, the API and a data-only scheduler, all on
-# var/live. The scheduler runs the data jobs once at start and then on schedule. It never runs the
-# jobs that decide, send or cancel orders. Ctrl+C stops everything. Paper and simulation only.
+# Starts CandleIsGreen on real data: the risk service, the API and the scheduler, all on var/live.
+# The scheduler runs the data jobs once at start and then on schedule. By default it never runs the
+# jobs that decide, send or cancel orders. TRADING=1 (make trade) adds them. Ctrl+C stops everything.
+# Paper and simulation only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PY="${PY:-.venv/bin/python}"
@@ -33,13 +34,23 @@ if [ -d ui/node_modules ]; then (cd ui && npm run --silent build > /dev/null); f
 RISK=$!
 "$PY" -m candleisgreen.api --workdir "$WORK" --risk-url "http://127.0.0.1:$RISK_PORT" --port "$PORT" > "$WORK/logs/api.log" 2>&1 &
 API=$!
-"$PY" -m candleisgreen.scheduler serve --workdir "$WORK" --data-only --refresh-now > "$WORK/logs/scheduler.log" 2>&1 &
+# TRADING=1 (make trade) also runs the order jobs: the daily decision and execution, and continuous
+# trading every minute. Every order still needs your approval in a manual mode and goes through the
+# risk service. Without it, only data jobs run.
+SCHED_FLAGS="--data-only"
+[ "${TRADING:-0}" = 1 ] && SCHED_FLAGS=""
+"$PY" -m candleisgreen.scheduler serve --workdir "$WORK" $SCHED_FLAGS --refresh-now > "$WORK/logs/scheduler.log" 2>&1 &
 SCHED=$!
 trap 'kill $RISK $API $SCHED 2>/dev/null || true; echo; echo "Stopped."' EXIT INT TERM
 
 for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$PORT/api/status" > /dev/null && break; sleep 1; done
 echo
 echo "CandleIsGreen is running on live data from $WORK"
+if [ "${TRADING:-0}" = 1 ]; then
+  echo "  Trading jobs on: daily decision and execution, and continuous trading every minute. Mode: see the top bar"
+else
+  echo "  Data jobs only. Use make trade to also run the trading jobs"
+fi
 echo "  Open http://127.0.0.1:$PORT"
 echo "  Logs: $WORK/logs (the scheduler log shows each data job as it runs)"
 echo "  Press Ctrl+C to stop."

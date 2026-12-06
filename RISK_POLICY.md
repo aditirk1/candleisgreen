@@ -143,6 +143,8 @@ Pre-open check (`candleisgreen/preopen.py`): before the execution window, buy pr
 
 Switching modes never silently changes accounts, credentials or permissions. The mode is set in one place, `execution.mode` in `config/default.yaml`. The website, the scheduler and every job read that file, and no command-line flag overrides it. The scheduler records the mode it started with, and the website warns when the two differ. A broker paper mode also needs the read-only paper account check (`python -m candleisgreen.broker.paper_check`) to pass first.
 
+Continuous trading (D-158 to D-162) uses the same mode and the same checks. Every stock order goes through the risk service with the same hard limits. Crypto orders go through the practice account's position, total, spread, depth and book-age checks. An intraday proposal not approved within `intraday.proposal_ttl_minutes` expires. Approving a stock entry approves its exit the same day, and nothing else. The pattern day trader rule is checked before each stock entry. Intraday strategies are tier 0, so they reach the internal simulator and the crypto practice account only. Short entries and extended-hours stock orders are off.
+
 ## 8. Audit
 
 Every signal, risk check, approval, order payload, broker response, status change, fill, cancellation and rule change is written to the audit log with UTC event time, received time, strategy version and actor. The log is append-only and hash-chained. `AuditLog.verify()` returns the first bad sequence number when any row was edited or removed.

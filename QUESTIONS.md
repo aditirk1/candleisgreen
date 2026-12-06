@@ -35,4 +35,9 @@ Q2 was closed on 2026-11-17 by the no-subscription rule: the free IEX feed only.
 
 ## Not available, kept in the architecture
 
-These have no adequate free data and show NOT AVAILABLE with the reason, from `config/capabilities.yaml`: options data and options flow, intraday trading, real-time consolidated quotes, analyst consensus estimates (so earnings beat or miss is never shown), licensed news, and non-US execution.
+These have no adequate free data and show NOT AVAILABLE with the reason, from `config/capabilities.yaml`: options data and options flow, real-time consolidated quotes, analyst consensus estimates (so earnings beat or miss is never shown), licensed news, and non-US execution.
+
+
+## Continuous trading, 2026-12-06
+
+Aditi chose continuous trading during market hours and after, over the daily-only design (SPEC Amendment 3, DECISIONS D-158). Intraday trading moved from not available to limited: simulator and practice accounts only, with two published strategies and no evidence tier yet.

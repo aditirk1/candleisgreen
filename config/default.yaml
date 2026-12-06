@@ -169,6 +169,41 @@ execution:
   # The separate risk service process. Scheduled execution cannot run without it.
   risk_service_url: http://127.0.0.1:8765
 
+# Continuous trading (Aditi, 2026-12-06): strategies are checked every tick, during US market hours and
+# around the clock for crypto. A strategy trades only when its rule says so. Simulation and paper only.
+intraday:
+  tick_seconds: 60
+  # An intraday proposal not approved within this many minutes expires.
+  proposal_ttl_minutes: 15
+  # Alpaca extended hours: pre-market from 04:00 New York time, after-hours until 4 hours after the close.
+  premarket_start_local: "04:00"
+  afterhours_minutes_after_close: 240
+  # FINRA Rule 4210 pattern day trader rule: under this equity, at most this many day trades in 5 sessions.
+  pdt_min_equity_usd: 25000
+  pdt_max_day_trades_5d: 3
+  # Gao, Han, Li and Zhou (2018), Market intraday momentum, Journal of Financial Economics 129(2).
+  # The return from the previous close to 30 minutes after the open predicts the last 30 minutes.
+  momentum:
+    enabled: true
+    symbol: SPY
+    signal_minutes_after_open: 30
+    entry_minutes_before_close: 30
+    exit_minutes_before_close: 3
+    target_weight: 0.04
+    allow_short: false
+    # Cost charged per round trip in the history test: spread and fees for SPY, in basis points.
+    backtest_cost_bps_round_trip: 2.0
+  # Liu and Tsyvinski (2021), Risks and Returns of Cryptocurrency, Review of Financial Studies 34(6).
+  # Past one-week returns predict the next week's. Checked every hour, all week.
+  crypto_trend:
+    enabled: true
+    symbols: ["BTC/USD", "ETH/USD"]
+    lookback_days: 7
+    check_every_minutes: 60
+    target_weight: 0.015
+    # Trade only when the holding is this fraction of the target away from it, so the position is not churned.
+    rebalance_band: 0.25
+
 sources:
   alpaca:
     # Paper host only. The loader rejects any other trading host.

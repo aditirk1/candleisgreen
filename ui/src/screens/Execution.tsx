@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Execution, getJSON, OrderRow, post } from "../api";
+import { Continuous, Execution, getJSON, OrderRow, post } from "../api";
 import { modelName, plainReason } from "../labels";
 import { sideLabel, timeET, usd } from "../format";
 
@@ -16,6 +16,42 @@ function Orders({ rows, actions }: { rows: OrderRow[]; actions?: (r: OrderRow) =
   );
 }
 
+const PHASES: Record<string, string> = {
+  "pre-market": "Pre-market. Continuous stock trading waits for the regular session",
+  regular: "Regular session. Stock strategies are checked every minute",
+  "after-hours": "After-hours. Stock strategies wait for the next regular session",
+  closed: "Closed. Stock strategies wait for the next session",
+};
+
+function ContinuousPanel({ c, actions }: { c: Continuous; actions: (r: OrderRow) => ReactElement }) {
+  return (
+    <section className="panel"><h2>Continuous trading</h2>
+      <p>US market now: {PHASES[c.us_phase] ?? c.us_phase}. Crypto is checked around the clock.</p>
+      <p className="muted">{c.last_tick ? `Last check ${timeET(c.last_tick)}, ${c.tick_status.replace(/_/g, " ")}` : "Not running. Start it with make trade"}. {c.evidence}.</p>
+      <table><thead><tr><th>Strategy</th><th>Market</th><th>Rule</th><th>Account</th><th>Source</th></tr></thead>
+        <tbody>{c.strategies.map((s) => (
+          <tr key={s.model}><td>{modelName(s.model)}{s.enabled ? "" : " (off)"}</td><td>{s.market}</td><td className="muted">{s.rule}</td>
+            <td className="muted">{s.account}</td><td className="muted">{s.source}</td></tr>))}
+        </tbody></table>
+      <h2>Intraday momentum on past data</h2>
+      {c.history_test && c.history_test.mean_bps !== undefined ? (
+        <p>{c.history_test.start} to {c.history_test.end}: {c.history_test.trades} trades, average {c.history_test.mean_bps.toFixed(1)} bps per trade after
+          {" "}{c.history_test.cost_bps_round_trip} bps costs, {((c.history_test.hit_rate ?? 0) * 100).toFixed(0)}% winners,
+          t-statistic {c.history_test.t_stat === null || c.history_test.t_stat === undefined ? "NOT AVAILABLE" : c.history_test.t_stat.toFixed(2)}. <span className="muted">{c.history_test.label}.</span></p>
+      ) : <p className="muted">Not run yet. Run it with: python -m candleisgreen.intraday backtest --workdir var/live</p>}
+      <h2>Waiting for approval</h2>
+      <p className="muted">Each proposal expires {c.proposal_ttl_minutes} minutes after it is made. Approving a stock entry also approves its exit the same day.</p>
+      <Orders rows={c.approval_queue} actions={actions} />
+      <h2>Recent continuous orders</h2><Orders rows={c.orders} />
+      {c.log.length > 0 && <><h2>Recent checks</h2>
+        <table><thead><tr><th>Time</th><th>Strategy</th><th>Market</th><th>Result</th></tr></thead>
+          <tbody>{c.log.map((l, i) => (
+            <tr key={i}><td>{timeET(l.at)}</td><td>{modelName(l.model)}</td><td>{l.symbol}</td><td className="muted">{l.event}{l.reason ? `: ${l.reason}` : ""}</td></tr>))}
+          </tbody></table></>}
+    </section>
+  );
+}
+
 export function ExecutionScreen({ tick, onChange }: { tick: number; onChange: () => void }) {
   const [data, setData] = useState<Execution | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -28,14 +64,16 @@ export function ExecutionScreen({ tick, onChange }: { tick: number; onChange: ()
   }
   if (err) return <div className="panel loss">{err}</div>;
   if (!data) return <div className="panel muted">Loading</div>;
+  const decide = (r: OrderRow) => (
+    <span style={{ display: "flex", gap: 6 }}>
+      <button onClick={() => act(r.proposal_id, "approve")}>Approve</button>
+      <button className="danger" onClick={() => act(r.proposal_id, "reject")}>Reject</button>
+    </span>);
   return (
     <>
+      {data.continuous && <ContinuousPanel c={data.continuous} actions={decide} />}
       <section className="panel"><h2>{data.venue} approval queue for {data.session_date ?? "NOT AVAILABLE"}</h2>
-        <Orders rows={data.approval_queue} actions={(r) => (
-          <span style={{ display: "flex", gap: 6 }}>
-            <button onClick={() => act(r.proposal_id, "approve")}>Approve</button>
-            <button className="danger" onClick={() => act(r.proposal_id, "reject")}>Reject</button>
-          </span>)} />
+        <Orders rows={data.approval_queue} actions={decide} />
       </section>
       <section className="panel"><h2>Orders</h2><Orders rows={data.orders} /></section>
       <div className="grid2">

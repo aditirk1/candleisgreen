@@ -32,7 +32,15 @@ export type Overview = {
   alerts: { symbol: string; event: string; detail: string; time: string }[];
 };
 export type OrderRow = { proposal_id: string; symbol: string; side: string; quantity: number; signal_strength: number | null; model: string; status: string; reason: string; session_date: string };
+export type Continuous = {
+  us_phase: string; last_tick: string | null; tick_status: string; tick_seconds: number; proposal_ttl_minutes: number;
+  strategies: { model: string; enabled: boolean; market: string; source: string; rule: string; account: string }[];
+  evidence: string; approval_queue: OrderRow[]; orders: OrderRow[];
+  history_test: { start: string; end: string; trades: number; mean_bps?: number; t_stat?: number | null; hit_rate?: number; total_pct?: number; cost_bps_round_trip: number; label: string } | null;
+  log: { at: string; model: string; symbol: string; event: string; reason?: string }[];
+};
 export type Execution = {
+  continuous?: Continuous;
   venue: string; session_date: string | null; kill_switch: boolean | null;
   approval_queue: OrderRow[]; orders: OrderRow[];
   fills: { fill_id: string; instrument_id: string; symbol: string; side: string; quantity: number; price: number; filled_at: string; slippage_bps: number | null; venue: string }[];

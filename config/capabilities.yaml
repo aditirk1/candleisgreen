@@ -43,8 +43,9 @@ capabilities:
     status: not_available
     reason: The free real-time feed covers the IEX exchange only. Risk checks use IEX quotes
   intraday_trading:
-    status: not_available
-    reason: No free real-time consolidated data. The platform trades at daily frequency
+    status: limited
+    sources: [alpaca_market_data]
+    reason: "Simulator only. Two strategies are checked every minute: intraday momentum in SPY during the US regular session, and crypto trend around the clock. Signals use consolidated minute bars 15 minutes late, orders use free IEX quotes, which cover one exchange. Extended-hours stock trading is not built yet"
   short_selling_us:
     status: limited
     sources: [alpaca_paper_trading]

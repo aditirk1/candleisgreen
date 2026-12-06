@@ -15,6 +15,14 @@ uses invented values in a source's documented format and is not evidence the liv
 `.venv/bin/python -m pytest`: **412 passed, 8 skipped, 0 failed**.
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
 
+### Continuous trading and saved keys, 2026-12-06
+
+Full suite **504 passed, 12 skipped, 0 failed**. Evidence line: live API calls 0 passed and 12 skipped, real recorded responses 6, documented shape with invented values 23, offline logic 475.
+New: `tests/test_continuous.py`, 16 tests: US sessions with an early close, both strategy rules, a full offline day in auto simulation through the real risk service, manual approval with the exit approved by the entry (checked in the audit log), expiry, the pattern day trader rule, nothing outside the regular session or in research mode, daily jobs ignoring intraday proposals, crypto around the clock in auto and manual modes (documented shapes with invented values), the trading scheduler only, targets inside the hard limits, the history test's arithmetic and an offline run, and the Orders and Home views.
+`tests/test_keys.py`, 2 tests: keys saved with owner-only permissions, kept on rerun, never printed, loaded by make live.
+`tests/test_capabilities.py`: intraday trading is now limited to the simulator, per Amendment 3.
+Frontend type check and build passed. Playwright browser checks passed.
+
 ### Trading jobs and backfill, 2026-12-05
 
 Full suite **486 passed, 12 skipped, 0 failed**. Evidence line: live API calls 0 passed and 12 skipped, real recorded responses 6, documented shape with invented values 21, offline logic 459.

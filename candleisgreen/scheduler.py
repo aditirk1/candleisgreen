@@ -150,6 +150,17 @@ def _expire(now, workdir, cfg, fake):
     return operations.expire(now, workdir, cfg, fake)
 
 
+def _intraday(now, workdir, cfg, fake):
+    from .intraday.engine import tick
+
+    return tick(now, workdir, cfg, fake)
+
+
+def continuous_jobs(cfg: AppConfig, data_only: bool) -> list[tuple[str, int]]:
+    """Jobs that run every few seconds all week. Continuous trading is an order job, so data-only has none."""
+    return [] if data_only else [("intraday", cfg.intraday.tick_seconds)]
+
+
 def _preopen(now, workdir, cfg, fake):
     from . import preopen
 
@@ -313,8 +324,12 @@ def serve(workdir: Path, fake: bool, data_only: bool = False, refresh_now: bool 
     for slot, h, m, tz, grace in scheduled_slots(cfg, data_only):
         sched.add_job(lambda s=slot: run_slot(s, datetime.now(UTC), workdir, cfg, fake), "cron", hour=h, minute=m,
                       timezone=tz or "UTC", id=slot, coalesce=True, misfire_grace_time=grace)
+    for name, seconds in continuous_jobs(cfg, data_only):
+        sched.add_job(lambda: run_slot_jobs([("intraday", _intraday)], "continuous", datetime.now(UTC), workdir, cfg, fake),
+                      "interval", seconds=seconds, id=name, coalesce=True, max_instances=1, misfire_grace_time=seconds)
     print(f"Scheduler running for {workdir}{', data jobs only' if data_only else ''}. Slots: "
-          + ", ".join(f"{s} {h:02d}:{m:02d} {tz or 'UTC'}" for s, h, m, tz, _ in scheduled_slots(cfg, data_only)), flush=True)
+          + ", ".join(f"{s} {h:02d}:{m:02d} {tz or 'UTC'}" for s, h, m, tz, _ in scheduled_slots(cfg, data_only))
+          + "".join(f". Continuous trading every {sec} seconds" for _, sec in continuous_jobs(cfg, data_only)), flush=True)
     sched.start()
 
 

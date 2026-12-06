@@ -123,7 +123,8 @@ def _composite(store, master, workdir: Path, cfg: AppConfig, day: date, session:
         registry.close()
 
 
-def execute(now: datetime, workdir: Path, cfg: AppConfig, fake: bool, risk=None, broker=None, quotes=None) -> dict:
+def execute(now: datetime, workdir: Path, cfg: AppConfig, fake: bool, risk=None, broker=None, quotes=None,
+            only_models: Optional[set[str]] = None, window_open: Optional[bool] = None) -> dict:
     from .broker.simulator import InternalSimulator
     from .risk.client import RiskClient
     from .sources.alpaca_quotes import AlpacaQuotes
@@ -138,7 +139,7 @@ def execute(now: datetime, workdir: Path, cfg: AppConfig, fake: bool, risk=None,
     journal = _journal(workdir, cfg)
     # Copy what execution reads in one short open, then leave the file free through the whole window.
     from .data.snapshot import memory_copy
-    needed = set(journal.positions()) | {p.instrument_id for p in journal.proposals(day)}
+    needed = set(journal.positions()) | {p.instrument_id for p in journal.proposals(day) if not p.instrument_id.startswith("crypto:")}
     store, master = memory_copy(workdir, cfg, needed)
     try:
         if fake:
@@ -163,7 +164,8 @@ def execute(now: datetime, workdir: Path, cfg: AppConfig, fake: bool, risk=None,
                     return syms[-1] if syms else None
                 broker = AlpacaPaperBroker(transport, cfg.sources.alpaca, symbol_for, master.instrument_for_symbol)
         risk = risk or RiskClient(cfg.execution.risk_service_url)
-        res = execute_session(day, now, journal, quotes, risk, broker, store, master, cfg, venue=venue)
+        res = execute_session(day, now, journal, quotes, risk, broker, store, master, cfg, venue=venue,
+                              only_models=only_models, window_open=window_open)
     finally:
         journal.close()
         store.close()

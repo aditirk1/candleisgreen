@@ -170,8 +170,12 @@ class ExecutionResult:
 
 
 def expire_unapproved(journal: Journal, session_date: date, now: datetime) -> int:
+    """Daily proposals not approved by the end of the window. Intraday proposals expire on their own clock."""
+    from .intraday import INTRADAY_MODELS
     n = 0
     for p in journal.proposals(session_date, "proposed"):
+        if p.model_id in INTRADAY_MODELS:
+            continue
         journal.set_status(p.proposal_id, "expired", "system:executor", now, "not approved before the window closed")
         n += 1
     return n
@@ -179,8 +183,15 @@ def expire_unapproved(journal: Journal, session_date: date, now: datetime) -> in
 
 def execute_session(session_date: date, now: datetime, journal: Journal, quotes: QuoteSource, risk: RiskClient,
                     broker: BrokerAdapter, store: PointInTimeStore, master: InstrumentMaster, cfg: AppConfig,
-                    venue: Venue = Venue.SIMULATION, models: Optional[ModelRegistry] = None) -> ExecutionResult:
+                    venue: Venue = Venue.SIMULATION, models: Optional[ModelRegistry] = None,
+                    only_models: Optional[set[str]] = None, window_open: Optional[bool] = None) -> ExecutionResult:
+    """`only_models` limits execution to those models' proposals. Without it, intraday proposals are left
+    to the intraday engine. `window_open` replaces the daily execution window for intraday runs."""
+    from .intraday import INTRADAY_MODELS
     now = ensure_utc(now)
+
+    def mine(p) -> bool:
+        return p.model_id in only_models if only_models is not None else p.model_id not in INTRADAY_MODELS
     auto = cfg.execution.mode in ("auto_simulation", "broker_paper_auto")
     registry = models or load_models()
 
@@ -195,15 +206,19 @@ def execute_session(session_date: date, now: datetime, journal: Journal, quotes:
         return rec.matched
     licenses = load_licenses()
     tz = cfg.time.market_timezone
-    in_window = in_local_window(now, cfg.time.execution_window_start_local, cfg.time.execution_window_end_local, tz)
+    in_window = window_open if window_open is not None else \
+        in_local_window(now, cfg.time.execution_window_start_local, cfg.time.execution_window_end_local, tz)
     decision_time = local_to_utc(session_date, "00:00", tz)  # history known before this session
     if auto:
         for p in journal.proposals(session_date, "proposed"):
-            journal.approve(p.proposal_id, "system:auto_simulation", now)
+            if mine(p):
+                journal.approve(p.proposal_id, "system:auto_simulation", now)
     positions = journal.positions()
     account_ok = check_account()
     submitted, skipped, blocked = [], [], {}
     for p in journal.proposals(session_date, "approved"):
+        if not mine(p):
+            continue
         snap = quotes.snapshot(p.symbol, p.instrument_id, now)
         entry = registry.get(p.model_id)
         try:

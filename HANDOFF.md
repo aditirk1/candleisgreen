@@ -19,6 +19,22 @@ Each asset class now records eight levels in `config/capabilities.yaml` (entries
 
 Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA (need your credentials), CME (site did not answer), Kraken (license unconfirmed).
 
+### Continuous trading, 2026-12-06
+
+Aditi chose continuous trading during market hours and after (SPEC Amendment 3, D-158 to D-163). `candleisgreen/intraday/` runs a tick every minute under `make trade`:
+
+| Part | What it does | Tested by |
+| --- | --- | --- |
+| Sessions (`sessions.py`) | Pre-market from 04:00, regular, after-hours until 4 hours after the close, closed. Early closes included | `tests/test_continuous.py` |
+| Intraday momentum (`strategies.py`) | SPY, long only, 4% of the account. Signal: previous close to 10:00. Entry 30 minutes before the close, exit 3 minutes before. Signal prices from consolidated minute bars 15 minutes late, orders on IEX quotes | Rule tests, and a full offline day through the real risk service and simulator |
+| Crypto trend | BTC/USD and ETH/USD, 1.5% of the crypto practice account each while the past week is up, checked hourly all week, never short, sales sized at the bid so nothing is oversold | Documented-shape tests with invented books |
+| Approvals | Manual mode: every entry and rebalance waits on Orders, Continuous trading, and expires after 15 minutes. Approving an entry approves its exit the same day. Auto mode approves at once | Manual, expiry and audit-actor tests |
+| Safety | Stock orders through the risk service, crypto through the practice checks. Daily and intraday jobs never run each other's proposals. Pattern day trader rule before each entry. Tier 0, so simulator only | Same file |
+| History test (`backtest.py`) | `python -m candleisgreen.intraday backtest --workdir var/live` tests the momentum rule on free minute bars since 2016 after 2 bps per round trip. Result on Orders | Exact-number test and an offline run. Not yet run on real data (needs your keys) |
+| Website | Orders shows the session phase, both strategies with their rule and source, the approval queue, recent orders and checks, and the history test. Home flags waiting proposals | API test, Playwright |
+
+Not built yet: US extended-hours stock trading (next), forex (needs an OANDA practice token). The server install still runs data jobs only.
+
 ### Trading jobs to the data-job standard, 2026-12-05
 
 | Change | Test |
@@ -168,6 +184,18 @@ Price history from 2016 (several hours, safe to stop and rerun):
 
 ```
 .venv/bin/python -m candleisgreen.jobs backfill --workdir var/live
+```
+
+Continuous trading (data jobs plus the trading jobs, every minute while it runs):
+
+```
+make trade
+```
+
+History test of the intraday momentum rule (needs the paper keys, a few minutes):
+
+```
+.venv/bin/python -m candleisgreen.intraday backtest --workdir var/live
 ```
 
 Save your keys once, outside the repository, so updates never remove them. It asks for each key with hidden typing, writes `~/.config/candleisgreen/keys.env` readable only by you, and offers to load it in every new terminal. `make live` loads it by itself:

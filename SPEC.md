@@ -403,7 +403,7 @@ The forward record is survivorship-aware, not automatically survivorship-free: i
 | Macro | Available | FRED, ALFRED, BLS, BEA |
 | US paper execution | Available | Alpaca paper |
 | Real-time consolidated quotes | Not available | The free real-time feed covers IEX only |
-| Intraday trading | Not available | No free real-time consolidated data |
+| Intraday trading | Limited | Simulator and practice accounts only, from Amendment 3. Signals on consolidated minute bars 15 minutes late, orders on IEX quotes |
 | Options data and options flow | Not available | No free source |
 | Analyst consensus estimates | Not available | No free timestamped source, so reported results are never compared with a consensus |
 | Licensed news | Not available | Lawful RSS only |
@@ -927,6 +927,8 @@ Version 3.2, 2026-11-22, from Aditi's decisions on the review questions:
 - Risk: sector and cluster limits checked separately, pending orders counted, unknowns pooled (Q7).
 - Stack: Python 3.13 (Q11). Oracle Cloud Always Free with local fallback (Q13). Module boundaries tested (Q12). QuantConnect outside only (Q15).
 - Hard risk limit values: no change. The execution-grade feed list was added as a safeguard.
+
+Amendment 3, 2026-12-06, from Aditi: continuous trading during market hours and after. Strategies are checked every minute, all week: stocks during the US regular session, crypto around the clock. The first two follow published results: intraday momentum in SPY (Gao, Han, Li and Zhou 2018) and one-week crypto trend (Liu and Tsyvinski 2021). Every order keeps the existing path: a proposal, approval in a manual mode, the separate risk service for stocks, then the internal simulator, or the crypto practice account and its own checks. Neither strategy has an evidence tier, so both stay in practice accounts. Approving a stock entry also approves its exit the same day. Unapproved intraday proposals expire after 15 minutes. The pattern day trader rule is checked before each stock entry. US extended-hours stock trading comes next. Forex follows once an OANDA practice token is set. Hard risk limit values: no change.
 
 ## Sources
 

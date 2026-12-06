@@ -131,6 +131,26 @@ parameters:
   risk.hard_limits.execution_grade_feeds: {basis: safeguard, change_policy: "Aditi only. Delayed consolidated data may never be added (Q4)"}
   risk.loosening_delay_hours: {basis: safeguard, change_policy: Aditi only}
 
+  intraday.tick_seconds: {basis: provisional, review: "Strategies are checked once a minute. Neither strategy acts more often than its own schedule"}
+  intraday.proposal_ttl_minutes: {basis: safeguard, change_policy: "Aditi approves. An unapproved intraday order never runs late"}
+  intraday.premarket_start_local: {basis: external_fact, source: "Alpaca extended hours trading, pre-market 04:00 to 09:30 New York time", as_of: "2026-12-06"}
+  intraday.afterhours_minutes_after_close: {basis: external_fact, source: "Alpaca extended hours trading, after-hours until 20:00, or 17:00 after a 13:00 early close", as_of: "2026-12-06"}
+  intraday.pdt_min_equity_usd: {basis: external_fact, source: "FINRA Rule 4210 pattern day trader rule. FINRA has proposed changes, check the current rule", as_of: "2026-12-06"}
+  intraday.pdt_max_day_trades_5d: {basis: external_fact, source: "FINRA Rule 4210: four or more day trades in five business days makes a pattern day trader", as_of: "2026-12-06"}
+  intraday.momentum.enabled: {basis: provisional, review: "Aditi chose continuous trading on 2026-12-06. Runs in the simulator only until it earns a tier"}
+  intraday.momentum.symbol: {basis: provisional, review: "The paper tests SPY. The most traded ETF, so IEX quotes are tight"}
+  intraday.momentum.signal_minutes_after_open: {basis: provisional, review: "Gao et al. 2018 use the first half hour"}
+  intraday.momentum.entry_minutes_before_close: {basis: provisional, review: "Gao et al. 2018 predict the last half hour"}
+  intraday.momentum.exit_minutes_before_close: {basis: provisional, review: "Limit orders only, so the exit leaves a few minutes before the close for a fill"}
+  intraday.momentum.target_weight: {basis: provisional, review: "Must stay under the hard position limit"}
+  intraday.momentum.backtest_cost_bps_round_trip: {basis: provisional, review: "SPY's quoted spread is about 1 bp. Doubled for slippage. Recheck against recorded fills"}
+  intraday.momentum.allow_short: {basis: safeguard, change_policy: "Aditi approves. Long only until the strategy has a record"}
+  intraday.crypto_trend.enabled: {basis: provisional, review: "Aditi chose continuous trading on 2026-12-06. Crypto practice account only"}
+  intraday.crypto_trend.symbols: {basis: provisional, review: "The two most liquid pairs on Alpaca"}
+  intraday.crypto_trend.lookback_days: {basis: provisional, review: "Liu and Tsyvinski 2021 find one-week time-series momentum"}
+  intraday.crypto_trend.check_every_minutes: {basis: provisional, review: "The signal is weekly, so hourly checks are enough"}
+  intraday.crypto_trend.target_weight: {basis: provisional, review: "Must stay under the crypto position limit"}
+  intraday.crypto_trend.rebalance_band: {basis: provisional, review: "Stops small rebalances that only pay fees"}
   execution.mode: {basis: safeguard, change_policy: "Aditi approves. Restart the website and scheduler after a change", review: "The one mode setting. The website, scheduler and jobs all read it. Starts in manual simulation, so every order needs approval. Broker paper modes need the read-only account check first"}
   execution.live_trading_enabled: {basis: safeguard, change_policy: Must stay false. The loader rejects any other value}
   execution.simulator_starting_equity_usd: {basis: provisional, review: Paper account size}

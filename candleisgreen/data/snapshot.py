@@ -27,13 +27,13 @@ def memory_copy(workdir: Path, cfg: AppConfig, instrument_ids: Iterable[str], fi
     try:
         sc = src.connection
         have = {r[0] for r in sc.execute("SELECT table_name FROM information_schema.tables").fetchall()}
-        tables = {t: sc.execute(f"SELECT * FROM {t}").to_arrow_table() for t in SMALL_TABLES if t in have}
+        tables = {t: sc.sql(f"SELECT * FROM {t}").to_arrow_table() for t in SMALL_TABLES if t in have}
         live = "AND observation_id NOT IN (SELECT observation_id FROM superseded)" if "superseded" in have else ""
         obs = None
         if ids and flds:
-            obs = sc.execute(
+            obs = sc.sql(
                 f"SELECT {', '.join(_COLUMNS)} FROM observations WHERE instrument_id IN ({', '.join('?' * len(ids))}) "
-                f"AND field IN ({', '.join('?' * len(flds))}) {live}", [*ids, *flds]).to_arrow_table()
+                f"AND field IN ({', '.join('?' * len(flds))}) {live}", params=[*ids, *flds]).to_arrow_table()
     finally:
         src.close()                                                     # the file is free again from here on
     mem = PointInTimeStore(":memory:")

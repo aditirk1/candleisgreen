@@ -151,7 +151,41 @@ class FakeMarket:
                          "fractionable": True, "attributes": []})
         return rows
 
+    def minute_bars_for(self, a: FakeAsset, day: date, prev_close: float, close: float) -> list[dict]:
+        """One-minute regular-session bars: from the previous close to the day's close with a seeded wiggle."""
+        from ..calendars import close_local
+        start = local_to_utc(day, "09:30", MARKET_TZ)
+        end = local_to_utc(day, close_local(day, "16:00"), MARKET_TZ)
+        n = int((end - start).total_seconds() // 60)
+        out = []
+        for k in range(n):
+            f = (k + 1) / n
+            p = round(prev_close + (close - prev_close) * f + 0.002 * close * math.sin(k / 9.0 + len(a.symbol)) * (1 - f), 2)
+            t = start + timedelta(minutes=k)
+            out.append({"t": t.strftime("%Y-%m-%dT%H:%M:%SZ"), "o": p, "h": p, "l": p, "c": p, "v": 1000, "n": 10, "vw": p})
+        return out
+
+    def _minute_bars(self, params: dict[str, Any]) -> dict:
+        wanted = set(params["symbols"].split(","))
+        start = ensure_utc(datetime.fromisoformat(params["start"].replace("Z", "+00:00")))
+        end = ensure_utc(datetime.fromisoformat(params["end"].replace("Z", "+00:00")))
+        out: dict[str, list[dict]] = {}
+        for a in self.assets:
+            if a.symbol not in wanted:
+                continue
+            bars = self.bars_for(a)
+            for i, (day, bar) in enumerate(bars):
+                if not (start.date() - timedelta(days=1) <= day <= end.date() + timedelta(days=1)) or i == 0:
+                    continue
+                for m in self.minute_bars_for(a, day, bars[i - 1][1]["c"], bar["c"]):
+                    t = ensure_utc(datetime.fromisoformat(m["t"].replace("Z", "+00:00")))
+                    if start <= t < end:
+                        out.setdefault(a.symbol, []).append(m)
+        return {"bars": out, "next_page_token": None}
+
     def _bars(self, params: dict[str, Any]) -> dict:
+        if params.get("timeframe") == "1Min":
+            return self._minute_bars(params)
         wanted = set(params["symbols"].split(","))
         start = date.fromisoformat(params["start"])
         end = ensure_utc(datetime.fromisoformat(params["end"].replace("Z", "+00:00"))).date()

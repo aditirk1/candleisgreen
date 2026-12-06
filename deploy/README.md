@@ -2,7 +2,8 @@
 
 The system needs one machine that is always on. Everything here is free of monthly fees.
 It runs the data collection, the website and daily backups. It does not run the jobs that decide,
-send or cancel orders (the scheduler runs with `--data-only`). Paper and simulation only.
+send or cancel orders (the scheduler runs with `--data-only`). Continuous trading runs with `make trade`
+on whichever computer runs it, and only while that computer is awake. Paper and simulation only.
 
 ## Where to run it
 

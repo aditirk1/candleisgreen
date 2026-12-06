@@ -4,6 +4,8 @@ import { timeET } from "./format";
 
 const SIGNALS: Record<string, string> = {
   ts_momentum_252_21: "Trend model, 12-month price trend",
+  intraday_momentum: "Intraday momentum, first half hour predicts the last",
+  crypto_trend: "Crypto trend, past week's return",
   xs_momentum_12_1: "Momentum, 12-month winners against losers",
   st_reversal_5: "Short-term reversal, last week's losers",
   betting_against_beta: "Low-risk stocks (betting against beta)",
