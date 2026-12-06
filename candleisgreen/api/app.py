@@ -1066,7 +1066,8 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
         import os
         creds = [{"name": n, "purpose": p, "status": "SET" if os.environ.get(n) else "NOT SET"} for n, p in (
             ("APCA_API_KEY_ID", "Alpaca paper key ID"), ("APCA_API_SECRET_KEY", "Alpaca paper secret"),
-            ("SEC_USER_AGENT", "SEC contact for EDGAR requests"), ("FRED_API_KEY", "FRED API key for macro vintages"))]
+            ("SEC_USER_AGENT", "SEC contact for EDGAR requests"), ("FRED_API_KEY", "FRED API key for macro vintages"),
+            ("OANDA_PRACTICE_TOKEN", "OANDA practice token for forex"), ("OANDA_PRACTICE_ACCOUNT_ID", "OANDA practice account ID"))]
         return {"mode": cfg.execution.mode, "venue": venue, "live_trading": "Not built. Every live route rejects orders",
                 "credentials": creds, "monthly_cost_usd": 0, "config_version": cfg.config_version,
                 "providers": [f.name for f in cfg.news.feeds] + ["alpaca free plan", "sec edgar", "fred", "osap", "jkp"]}
