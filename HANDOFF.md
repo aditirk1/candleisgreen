@@ -170,6 +170,12 @@ Price history from 2016 (several hours, safe to stop and rerun):
 .venv/bin/python -m candleisgreen.jobs backfill --workdir var/live
 ```
 
+Save your keys once, outside the repository, so updates never remove them. It asks for each key with hidden typing, writes `~/.config/candleisgreen/keys.env` readable only by you, and offers to load it in every new terminal. `make live` loads it by itself:
+
+```
+scripts/keys.sh
+```
+
 Read-only paper account check (needs the paper keys in the environment, sends no order):
 
 ```

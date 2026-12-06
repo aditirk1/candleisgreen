@@ -9,13 +9,20 @@ WORK="${WORK:-var/live}"
 PORT="${PORT:-8000}"
 RISK_PORT="${RISK_PORT:-8765}"
 
+# Keys saved once by scripts/keys.sh, outside the repository, so updates never remove them.
+KEYS="${CANDLE_KEYS_FILE:-$HOME/.config/candleisgreen/keys.env}"
+if [ -f "$KEYS" ]; then
+  set -a; . "$KEYS"; set +a
+  echo "Keys loaded from $KEYS"
+fi
+
 for p in "$PORT" "$RISK_PORT"; do
   if curl -s -o /dev/null "http://127.0.0.1:$p/" 2>/dev/null; then
     echo "Port $p is already in use (perhaps make demo is running). Stop it first." >&2
     exit 1
   fi
 done
-[ -n "${APCA_API_KEY_ID:-}" ] && [ -n "${APCA_API_SECRET_KEY:-}" ] || echo "Note: Alpaca keys are not set, so stock prices will not be recorded."
+[ -n "${APCA_API_KEY_ID:-}" ] && [ -n "${APCA_API_SECRET_KEY:-}" ] || echo "Note: Alpaca keys are not set, so stock prices will not be recorded. Run scripts/keys.sh once to save them."
 [ -n "${FRED_API_KEY:-}" ] || echo "Note: FRED_API_KEY is not set, so economic data stays NOT AVAILABLE."
 [ -n "${SEC_USER_AGENT:-}" ] || echo "Note: SEC_USER_AGENT is not set, so SEC filings are not fetched."
 
