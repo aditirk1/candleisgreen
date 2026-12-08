@@ -288,3 +288,17 @@ parameters:
   assets.futures.continuous_method: {basis: provisional, review: Back-adjusted series keep returns right and levels wrong. Ratio adjustment is the alternative}
   assets.futures.risk.max_margin_pct_equity: {basis: safeguard, change_policy: Aditi approves}
   assets.futures.risk.max_notional_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+
+  analytics.min_days_for_ratios: {basis: provisional, review: "About one trading month. Below it a Sharpe or Sortino ratio is mostly noise"}
+  analytics.min_days_for_regression: {basis: provisional, review: "About three trading months for alpha and factor loadings"}
+  analytics.min_days_for_regimes: {basis: provisional, review: "Three trading months, so each of the three volatility regimes has about 21 days"}
+  analytics.tail_level: {basis: provisional, review: "A common one-day confidence for historical VaR and expected shortfall"}
+  analytics.regime_vol_window_days: {basis: provisional, review: "One trading month of benchmark returns behind each day's regime"}
+  analytics.benchmark_symbol: {basis: provisional, review: "Broad US equity ETF, the spec's benchmark family"}
+  analytics.hac_lag_days: {basis: provisional, review: "One trading week of autocorrelation in daily returns"}
+  analytics.overfitting.min_trials_with_sharpe: {basis: provisional, review: "Fewest trials for a usable estimate of how Sharpe ratios vary across trials"}
+  analytics.overfitting.cscv_blocks: {basis: provisional, review: "Bailey, Borwein, Lopez de Prado and Zhu (2014) use 16 blocks"}
+  analytics.factors.base_url: {basis: external_fact, source: "Kenneth French data library, https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html", as_of: "2026-12-08"}
+  analytics.factors.files: {basis: external_fact, source: "File names on the Kenneth French data library page", as_of: "2026-12-08"}
+  analytics.factors.license: {basis: external_fact, source: "Copyright notice in each file, no license text. config/licenses.yaml", as_of: "2026-12-08"}
+  analytics.factors.refresh_after_days: {basis: provisional, review: "The library updates monthly. A weekly check finds a new file within a week"}

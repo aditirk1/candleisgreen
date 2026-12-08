@@ -74,6 +74,14 @@ def _stats(x: pd.Series, lag: int) -> tuple[float, float, int]:
     return mean, (mean / se if se > 0 else 0.0), int(vals.size)
 
 
+def _sharpe_annual(x: pd.Series) -> Optional[float]:
+    """Annual Sharpe ratio of a monthly series, recorded with each trial for the deflated Sharpe ratio."""
+    from .overfitting import annual_sharpe
+
+    vals = x.dropna().to_numpy(dtype=float)
+    return round(annual_sharpe(vals, 12), 4) if vals.size >= 2 and vals.std() > 0 else None
+
+
 def reproduce(series: pd.Series, claim: PublishedClaim, cfg: AppConfig) -> dict:
     """Spec rule: same sign, and inside the paper's interval or at least half its size."""
     rc = cfg.research.reproduction
@@ -87,7 +95,7 @@ def reproduce(series: pd.Series, claim: PublishedClaim, cfg: AppConfig) -> dict:
     return {"period": [claim.sample_start, claim.sample_end], "months": n, "mean_monthly_pct": round(mean, 4),
             "t_stat": round(t, 3), "paper_mean_monthly_pct": paper, "paper_interval": [paper - half_width, paper + half_width],
             "inside_paper_interval": inside, "fraction_of_paper": round(mean / paper, 3) if paper else None,
-            "passed": passed}
+            "sharpe_annual": _sharpe_annual(x), "passed": passed}
 
 
 def replicate_after_cutoff(series: pd.Series, claim: PublishedClaim, cfg: AppConfig) -> dict:
@@ -99,7 +107,7 @@ def replicate_after_cutoff(series: pd.Series, claim: PublishedClaim, cfg: AppCon
     crit = norm.ppf(1 - cfg.composite.eligibility.replication_significance / 2)
     return {"period_after": claim.selection_cutoff_year, "months": n, "mean_monthly_pct": round(mean, 4),
             "t_stat": round(t, 3), "critical_t": round(crit, 3), "independence": "period",
-            "passed": n >= 24 and mean > 0 and t > crit}
+            "sharpe_annual": _sharpe_annual(x), "passed": n >= 24 and mean > 0 and t > crit}
 
 
 def academic_record(series: pd.Series, claim: PublishedClaim, cfg: AppConfig) -> Optional[dict]:

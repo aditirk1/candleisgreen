@@ -495,6 +495,37 @@ class AssetsConfig(_Section):
         return self
 
 
+class OverfittingConfig(_Section):
+    min_trials_with_sharpe: int = Field(ge=2)
+    cscv_blocks: int = Field(ge=4)
+
+    @model_validator(mode="after")
+    def _even_blocks(self) -> "OverfittingConfig":
+        if self.cscv_blocks % 2:
+            raise ValueError("analytics.overfitting.cscv_blocks must be even")
+        return self
+
+
+class FactorsConfig(_Section):
+    base_url: str
+    files: tuple[str, ...]
+    license: str
+    refresh_after_days: int = Field(gt=0)
+
+
+class AnalyticsConfig(_Section):
+    """Measurement only. Nothing here changes an order, a limit or a weight."""
+    min_days_for_ratios: int = Field(ge=2)
+    min_days_for_regression: int = Field(ge=10)
+    min_days_for_regimes: int = Field(ge=9)
+    tail_level: float = Field(gt=0.5, lt=1)
+    regime_vol_window_days: int = Field(ge=2)
+    benchmark_symbol: str
+    hac_lag_days: int = Field(ge=0)
+    overfitting: OverfittingConfig
+    factors: FactorsConfig
+
+
 class AppConfig(_Section):
     config_version: str
     spec_version: str
@@ -513,6 +544,7 @@ class AppConfig(_Section):
     teaching: TeachingConfig
     assets: AssetsConfig
     intraday: IntradayConfig
+    analytics: AnalyticsConfig
 
     @model_validator(mode="after")
     def _sizing_inside_hard_limits(self) -> "AppConfig":

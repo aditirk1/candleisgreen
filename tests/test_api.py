@@ -90,3 +90,44 @@ def test_workstation_screens_through_the_api(tmp_path):
         st = api.get("/api/settings").json()
         assert st["monthly_cost_usd"] == 0 and {c["name"] for c in st["credentials"]} >= {"APCA_API_KEY_ID"}
         assert all(c["status"] in ("SET", "NOT SET") for c in st["credentials"])
+
+
+def test_performance_measures_the_paper_record_against_the_benchmark(tmp_path):
+    """Group A on the paper record: account returns line up with the benchmark over the same dates."""
+    from datetime import datetime, time, timezone
+
+    import numpy as np
+
+    from candleisgreen.sources import french
+
+    env = build_env(tmp_path, "manual_simulation")
+    cfg = env.cfg.model_copy(update={"analytics": env.cfg.analytics.model_copy(update={"benchmark_symbol": "BIGX"})})
+    iid = env.master.instrument_for_symbol("BIGX")
+    closes = env.store.as_of(DECIDE_NOW).series(iid, "close")[-121:]
+    rng = np.random.default_rng(3)
+    value = 100_000.0
+    env.journal.record_equity(datetime.combine(closes[0].event_time.date(), time(21, 20), timezone.utc), value)
+    for prev, cur in zip(closes, closes[1:]):
+        value *= 1 + 0.6 * (cur.value / prev.value - 1) + rng.normal(0.0002, 0.001)
+        env.journal.record_equity(datetime.combine(cur.event_time.date(), time(21, 20), timezone.utc), value)
+    env.store.close()
+    french.refresh(tmp_path, DECIDE_NOW, cfg, fake=True)
+    with risk_service(tmp_path / "risk") as (risk, _):
+        api = TestClient(create_app(tmp_path, risk.base_url, cfg, clock=lambda: EXEC_NOW))
+        p = api.get("/api/performance").json()
+    assert p["decision_days"] == 121 and p["record_type"] == "prospective"
+    assert p["report"]["status"] == "OK" and p["report"]["days"] == 120 and p["report"]["regimes"]["status"] == "OK"
+    assert p["capm"]["status"] == "OK" and abs(p["capm"]["beta"] - 0.6) < 0.05
+    assert p["factors"]["status"] in ("OK", "NOT AVAILABLE") and p["factors"]["factor_data_through"]
+
+
+def test_performance_is_not_available_with_no_record(tmp_path):
+    env = build_env(tmp_path, "manual_simulation")
+    env.store.close()
+    with risk_service(tmp_path / "risk") as (risk, _):
+        api = TestClient(create_app(tmp_path, risk.base_url, env.cfg, clock=lambda: EXEC_NOW))
+        p = api.get("/api/performance").json()
+        b = api.get("/api/backtests").json()
+    assert p["decision_days"] == 0 and p["report"]["status"] == "NOT AVAILABLE"
+    assert p["capm"]["status"] == "NOT AVAILABLE" and p["factors"]["status"] == "NOT AVAILABLE"
+    assert b["overfitting"]["status"] == "NOT AVAILABLE"

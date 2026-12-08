@@ -1007,10 +1007,58 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
                                                    "primary_completion_type", "enrollment", "observed_at")} for t in trial_rows]}
         return with_store(run) or {"status": "NOT AVAILABLE", "reason": "Price data is busy or missing"}
 
+    @app.get("/api/performance")
+    def performance_view():
+        """The paper record measured: growth, drawdowns, tail loss, alpha and beta, factor attribution.
+        Measurement only. Nothing here changes an order or a limit."""
+        import pandas as pd
+
+        from ..analytics import attribution
+        from ..analytics import performance as perf
+        from ..data.adjust import adjust_closes
+        from ..sources import french
+
+        ppy = cfg.composite.research_portfolio.trading_days_per_year
+        sym = cfg.analytics.benchmark_symbol
+        by_day: dict = {}
+        for t, v in journal.equity_history():
+            by_day[datetime.fromisoformat(t).date()] = v  # the last value recorded on each date
+        points = sorted(by_day.items())
+
+        def bench_closes(store, master):
+            iid = master.instrument_for_symbol(sym)
+            if iid is None:
+                return None
+            closes = store.as_of(clock()).series(iid, "close")
+            return dict(adjust_closes([(o.event_time.date(), o.value) for o in closes], master.actions(iid), clock().date()))
+
+        closes = with_store(bench_closes)
+        if closes:
+            dates, acct, bench = attribution.align_benchmark(points, closes)
+            capm = attribution.capm(acct, bench, cfg.analytics, ppy, sym)
+        else:
+            dates = [d for d, _ in points[1:]]
+            acct = list(perf.returns_from_values([v for _, v in points])) if len(points) > 1 else []
+            bench = None
+            capm = {"status": "NOT AVAILABLE", "benchmark": sym, "reason": f"No {sym} prices are recorded"}
+        cached = french.load(workdir)
+        if cached is None:
+            factors = {"status": "NOT AVAILABLE", "reason": "Factor data has not been downloaded yet"}
+        else:
+            factors = attribution.factor_regression(pd.Series(acct, index=dates, dtype=float), cached[0], cfg.analytics, ppy,
+                                                    cached[1].get("data_through"))
+        return {"venue": venue, "record_type": "prospective", "decision_days": len(points),
+                "first": points[0][0].isoformat() if points else None, "last": points[-1][0].isoformat() if points else None,
+                "report": perf.report(acct, cfg.analytics, ppy, dates, bench), "capm": capm, "factors": factors,
+                "benchmark": sym}
+
     @app.get("/api/backtests")
     def backtests():
+        from ..research.overfitting import pbo_or_reason
+
         run_rec = research.latest_run() or {}
         vt = cfg.composite.research_portfolio.vol_target_annual
+        later = {"status": "NOT AVAILABLE", "reason": "Shown after the next research run"}
         rows = []
         for s in run_rec.get("signals", []):
             p = s.get("platform") or {}
@@ -1018,8 +1066,11 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             rows.append({"signal_id": s["signal_id"], "days": p.get("days"), "mean_annual": mean, "se_annual": p.get("se_annual"),
                          "sharpe": (mean / vt) if mean is not None and p.get("days", 0) > 30 else None,
                          "lower_90_double_cost": p.get("economic_lower_90"), "economic_pass": p.get("economic_pass"),
-                         "data_labels": s.get("data_labels"), "record_type": s.get("record_type"), "summary": s["scores"]["economic"]})
+                         "data_labels": s.get("data_labels"), "record_type": s.get("record_type"), "summary": s["scores"]["economic"],
+                         "performance": p.get("performance", later), "deflated_sharpe": p.get("deflated_sharpe", later),
+                         "factors": p.get("factors", later)})
         return {"trial_count": research.variant_count(), "rows": rows,
+                "overfitting": pbo_or_reason(None, cfg.analytics.overfitting),
                 "method": f"Walk-forward research portfolios scaled to {vt * 100:.0f}% annual volatility, net of modeled costs. The lower bound uses double costs",
                 "holdout": "NOT AVAILABLE. No holdout period has been reserved yet"}
 

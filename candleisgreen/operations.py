@@ -95,7 +95,9 @@ def _composite(store, master, workdir: Path, cfg: AppConfig, day: date, session:
     registry = ResearchRegistry(workdir / "research.sqlite", AuditLog(workdir / "audit.sqlite"))
     book = ShadowBook(workdir / "shadow.sqlite", cfg)
     try:
-        record = build(store, master, registry, cfg, day, now)
+        from .sources import french
+
+        record = build(store, master, registry, cfg, day, now, factors=french.load(workdir))
         if record.get("status") == "NOT AVAILABLE":
             return {"status": "NOT AVAILABLE", "reason": record["reason"]}
         as_of = datetime.fromisoformat(record["as_of"])

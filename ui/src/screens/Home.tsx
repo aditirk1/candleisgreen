@@ -4,6 +4,7 @@ import { plainReason, vendorName } from "../labels";
 import { PriceChart } from "../chart";
 import { MODE_LABELS, pct, sideLabel, signed, timeET, usd } from "../format";
 import { Ticker } from "../stock";
+import { RecordStats } from "../measures";
 import { load, useMode } from "../theme";
 
 type Position = { instrument_id: string; symbol: string; quantity: number; price: number | null; market_value: number | null; weight: number | null; price_source: string };
@@ -66,6 +67,7 @@ export function HomeScreen({ tick, onGo }: { tick: number; onGo: (screen: string
         {h.performance.length < MIN_POINTS
           ? <p className="muted">Not enough history yet. {h.performance.length} decision runs recorded. The chart starts at {MIN_POINTS}.</p>
           : <PriceChart label="Account value" candles={false} height={240} bars={h.performance.map((p) => ({ date: p.time, close: p.value }))} defaultRange="All" />}
+        <RecordStats tick={tick} />
       </section>
 
       <div className="grid2 even">

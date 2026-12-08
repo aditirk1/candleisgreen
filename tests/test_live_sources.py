@@ -210,3 +210,19 @@ def test_alpaca_paper_account_read_only():
     print(out)
     assert out["orders_sent"] == 0 and set(t.paths) == {"/v2/account", "/v2/positions", "/v2/orders", "/v2/clock"}
     assert out["account"]["number"].startswith("PA") and out["status"] == "OK", out["problems"]
+
+
+def test_kenneth_french_daily_factors_download_and_parse(tmp_path):
+    """The real library files: the parser finds the daily table, the vintage line and recent dates."""
+    from datetime import date, datetime, timezone
+
+    from candleisgreen.core.config import load_config
+    from candleisgreen.sources import french
+
+    cfg = load_config()
+    out = french.refresh(tmp_path, datetime.now(timezone.utc), cfg, fake=False)
+    table, meta = french.load(tmp_path)
+    assert out["ran"] and all(v.isdigit() and len(v) == 6 for v in meta["crsp_vintages"])
+    assert {"Mkt-RF", "SMB", "HML", "RMW", "CMA", "RF", "Mom"} <= set(table.columns)
+    assert min(table.index) <= date(1963, 7, 1) and max(table.index) >= date(2026, 6, 30)
+    assert table["Mkt-RF"].abs().max() < 0.25  # decimals, not percent

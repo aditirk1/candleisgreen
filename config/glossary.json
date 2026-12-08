@@ -70,6 +70,60 @@
    "meaning": "Standard deviation of an estimate across samples. A mean with a large standard error could easily be zero",
    "formula": "se = sd / sqrt(n) for independent observations",
    "typical": "Compare it with the estimate itself. A ratio above 1 means little information"
+  },
+  "cagr": {
+   "plain": "Yearly growth rate",
+   "meaning": "The steady yearly rate that turns the starting value into the ending value",
+   "formula": "CAGR = (ending value / starting value) to the power 1 / years, minus 1",
+   "typical": "A broad US stock index has averaged about 7 to 10 percent a year over long periods"
+  },
+  "volatility_drag": {
+   "plain": "Loss from swings",
+   "meaning": "How far the yearly growth rate falls below the average yearly return because gains and losses compound",
+   "formula": "about half the yearly variance, sigma squared / 2",
+   "typical": "About 2 percent a year at 20 percent volatility"
+  },
+  "max_drawdown": {
+   "plain": "Largest fall",
+   "meaning": "The biggest drop from a previous high to a later low, before a new high",
+   "formula": "max over time of 1 minus value / highest earlier value",
+   "typical": "Broad US stocks fell about 55 percent in 2007 to 2009"
+  },
+  "sortino": {
+   "plain": "Return per unit of loss risk",
+   "meaning": "Like the Sharpe ratio, but only losing days count as risk",
+   "formula": "mean return / downside deviation, scaled to a year",
+   "typical": "Above 1 is good over several years"
+  },
+  "expected_shortfall": {
+   "plain": "Average bad-day loss",
+   "meaning": "The average one-day loss on the worst 5 percent of days",
+   "formula": "minus the mean of returns at or below the 5th percentile",
+   "typical": "Broad US stocks about 2 to 3 percent"
+  },
+  "deflated_sharpe": {
+   "plain": "Chance it beats luck",
+   "meaning": "The probability that the true Sharpe ratio is above what the best of all tested versions would reach by chance",
+   "formula": "Bailey and Lopez de Prado 2014",
+   "typical": "0.95 or more is the usual bar"
+  },
+  "beta": {
+   "plain": "Market exposure",
+   "meaning": "How much the account moves for each 1 percent move in the benchmark",
+   "formula": "slope of account returns on benchmark returns",
+   "typical": "1 means it moves with the market, 0 means unrelated"
+  },
+  "factor_alpha": {
+   "plain": "Return left after known styles",
+   "meaning": "Yearly return not explained by market, size, value, profitability, investment and momentum",
+   "formula": "intercept of a regression of excess returns on the Fama-French factors and momentum",
+   "typical": "Most funds have none that is reliably above zero"
+  },
+  "pbo": {
+   "plain": "Chance the best version was luck",
+   "meaning": "How often the version that did best in one half of the history does worse than the middle version in the other half",
+   "formula": "Bailey, Borwein, Lopez de Prado and Zhu 2014",
+   "typical": "Below 0.2 is reassuring, near 0.5 means the choice was luck"
   }
  },
  "prerequisites": {
@@ -114,6 +168,38 @@
   ],
   "basis": [
    "tier"
+  ],
+  "cagr": [
+   "daily_return"
+  ],
+  "volatility_drag": [
+   "cagr",
+   "volatility"
+  ],
+  "max_drawdown": [
+   "daily_return"
+  ],
+  "sortino": [
+   "sharpe"
+  ],
+  "expected_shortfall": [
+   "daily_return"
+  ],
+  "deflated_sharpe": [
+   "sharpe",
+   "trial_count"
+  ],
+  "beta": [
+   "daily_return",
+   "volatility"
+  ],
+  "factor_alpha": [
+   "alpha",
+   "beta"
+  ],
+  "pbo": [
+   "trial_count",
+   "sharpe"
   ]
  }
 }

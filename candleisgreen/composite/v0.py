@@ -52,8 +52,34 @@ def _matrix(store: PointInTimeStore, master: InstrumentMaster, as_of: datetime, 
     return ids, days, prices, volume, vendors
 
 
+def analysis(returns: np.ndarray, dates: list, benchmark: Optional[np.ndarray], trials: tuple[list, int],
+             factors, cfg: AppConfig) -> dict:
+    """Performance report, deflated Sharpe ratio and factor attribution of one research series.
+    Measurement only. The numbers here never change a weight or a gate."""
+    import pandas as pd
+
+    from ..analytics import attribution, performance
+    from ..research.overfitting import deflated_sharpe
+
+    ppy = cfg.composite.research_portfolio.trading_days_per_year
+    out = {"performance": performance.report(returns, cfg.analytics, ppy, dates, benchmark)}
+    if returns.size >= cfg.analytics.min_days_for_ratios and returns.std() > 0:
+        out["deflated_sharpe"] = deflated_sharpe(returns, ppy, trials[0], trials[1], cfg.analytics.overfitting)
+    else:
+        out["deflated_sharpe"] = {"status": "NOT AVAILABLE",
+                                  "reason": f"{returns.size} daily returns. The test needs {cfg.analytics.min_days_for_ratios}"}
+    if factors is None:
+        out["factors"] = {"status": "NOT AVAILABLE", "reason": "Factor data has not been downloaded yet"}
+    else:
+        table, meta = factors
+        out["factors"] = attribution.factor_regression(pd.Series(returns, index=list(dates)), table, cfg.analytics, ppy,
+                                                       meta.get("data_through"))
+    return out
+
+
 def build(store: PointInTimeStore, master: InstrumentMaster, registry: ResearchRegistry, cfg: AppConfig,
-          decision_date: date, now: datetime) -> dict:
+          decision_date: date, now: datetime, factors=None) -> dict:
+    """`factors` is the cached Kenneth French table and its metadata, used for attribution only."""
     as_of = local_to_utc(decision_date, cfg.time.decision_time_local, cfg.time.market_timezone)
     ids, days, prices, volume, vendors = _matrix(store, master, as_of, decision_date, cfg.composite.min_history_days)
     if len(ids) < 2 or len(days) < cfg.composite.min_history_days:
@@ -72,6 +98,11 @@ def build(store: PointInTimeStore, master: InstrumentMaster, registry: ResearchR
     raws = {"ts_momentum_252_21": xs.ts_momentum_raw(prices), xs.XS_MOMENTUM_ID: xs.xs_momentum(prices),
             xs.ST_REVERSAL_ID: xs.st_reversal(prices)}
     inputs, evidence = [], {}
+    from ..research.overfitting import trial_sharpes
+
+    trials = trial_sharpes(registry.conn)
+    sym_ids = {(master.symbols(i) or [""])[-1]: k for k, i in enumerate(ids)}
+    bench_col = sym_ids.get(cfg.analytics.benchmark_symbol)
     for sid, meta in SIGNALS.items():
         raw = raws[sid]
         if meta["type"] == "cross_sectional":
@@ -81,6 +112,11 @@ def build(store: PointInTimeStore, master: InstrumentMaster, registry: ResearchR
         z = standardize.smooth(z, meta["horizon"], meta["type"], comp.standardize)
         series = research_portfolio.build(z, meta["type"], market, comp)
         net = series.net[series.active]
+        # rets[t] is the return from day t to day t + 1, so it is realized on days[t + 1].
+        done = np.flatnonzero(series.active)
+        done = done[done + 1 < len(days)]
+        bench = np.nan_to_num(market.returns[done, bench_col]) if bench_col is not None else None
+        study = analysis(series.net[done], [days[t + 1] for t in done], bench, trials, factors, cfg)
         tier, status, tier_ev = registry.tier(sid)
         if net.size > 30:
             mean, se, _ = annualized_mean_and_se(net, meta["horizon"], comp.research_portfolio.newey_west_max_lag_days,
@@ -101,7 +137,7 @@ def build(store: PointInTimeStore, master: InstrumentMaster, registry: ResearchR
             "experiments": [e for e in (tier_ev.get("reproduction"), tier_ev.get("replication")) if e],
             "academic_record": acad, "data_labels": list(labels), "record_type": "retrospective",
             "platform": {"days": int(net.size), "mean_annual": mean, "se_annual": se, "economic_lower_90": lower,
-                         "economic_pass": econ_pass},
+                         "economic_pass": econ_pass, **study},
         }
     sigma21 = np.nan_to_num(sigma_daily[-1] * math.sqrt(21), nan=0.05)
     out = run.daily(run.CompositeInputs(as_of=as_of, asset_ids=tuple(ids), signals=tuple(inputs),

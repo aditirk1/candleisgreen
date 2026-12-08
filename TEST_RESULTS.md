@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-12-05, **470 passed, 11 skipped, 0 failed** on Python 3.13. The 11 skipped are live source checks. The 8 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-12-08, **532 passed, 13 skipped, 0 failed** on Python 3.13. The 13 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 
@@ -14,6 +14,14 @@ uses invented values in a source's documented format and is not evidence the liv
 
 `.venv/bin/python -m pytest`: **412 passed, 8 skipped, 0 failed**.
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
+
+### Measurement tools (group A), 2026-12-08
+
+Full suite **532 passed, 13 skipped, 0 failed**. Evidence line: live API calls 0 passed and 13 skipped, real recorded responses 6, documented shape with invented values 25, offline logic 501.
+New: `tests/test_analytics.py`, 24 tests: CAGR and volatility drag, drawdown dates and length, Sortino, VaR and expected shortfall, regimes using only past benchmark returns, refused bad input, the probabilistic Sharpe formula, the expected maximum Sharpe against simulation, the best of 200 noise strategies failing the deflated Sharpe test, a real edge passing, too few trials, trial Sharpe ratios read from the registry, reproductions storing `sharpe_annual`, PBO near 0.5 on noise and low with a real edge, CAPM recovery of a known beta, wider Newey-West errors on autocorrelated data, factor loadings on the fixture (documented shape), benchmark alignment, the French parser and cache (documented shape), the host allowlist, and a check that no model or order module imports the factor source.
+`tests/test_live_sources.py::test_kenneth_french_daily_factors_download_and_parse` passed live on 2026-12-08 with `CANDLE_LIVE=1`.
+`tests/test_phase3.py`: a research run measures each signal and leaves the weights unchanged. `tests/test_api.py`: the paper record against the benchmark, and the empty record.
+Frontend type check and build passed. Playwright browser checks passed. A 200-day sample record was checked by screenshot on Home.
 
 ### Continuous trading and saved keys, 2026-12-06
 

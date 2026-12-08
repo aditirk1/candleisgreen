@@ -132,6 +132,12 @@ def _clusters(now, workdir, cfg, fake):
         store.close()
 
 
+def _factors(now, workdir, cfg, fake):
+    from .sources import french
+
+    return french.refresh(workdir, now, cfg, fake)
+
+
 def _decide(now, workdir, cfg, fake):
     from . import operations
 
@@ -176,7 +182,7 @@ JOBS: dict[str, list[tuple[str, Job]]] = {
     "europe": [("fx", _fx), ("macro", _macro)],
     "us": [("record", _record)],
     "overnight_review": [("review", _review), ("clusters", _clusters), ("trials", _trials), ("ownership", _ownership),
-                         ("sec_fundamentals", _sec_fundamentals)],
+                         ("sec_fundamentals", _sec_fundamentals), ("factors", _factors)],
 }
 
 
@@ -248,7 +254,8 @@ def run_slot_jobs(jobs_: list, slot: str, now: datetime, workdir: Path, cfg: App
 
 # Jobs that only read sources and write data. None of them decides, sends or cancels an order.
 DATA_JOBS: dict[str, Job] = {"fx": _fx, "macro": _macro, "global_factors": _global_factors, "record": _record,
-                             "trials": _trials, "ownership": _ownership, "sec_fundamentals": _sec_fundamentals}
+                             "trials": _trials, "ownership": _ownership, "sec_fundamentals": _sec_fundamentals,
+                             "factors": _factors}
 
 
 def refresh(workdir: Path, cfg: Optional[AppConfig] = None, names: Optional[list[str]] = None, fake: bool = False,

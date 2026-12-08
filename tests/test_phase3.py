@@ -113,3 +113,36 @@ def test_composite_v0_traces_weights_to_evidence(research, tmp_path):
     assert rec["unallocated_weight"] == pytest.approx(1.0)  # nothing is eligible, nothing trades
     assert set(rec["benchmarks"]) == {"challenger_equal_weight", "frozen_weight"}
     assert reg.latest_run()["composite_run_id"] == rec["composite_run_id"]
+
+
+def test_research_run_measures_each_signal(research):
+    """Group A: each signal's research series gets a performance report, a deflated Sharpe ratio against
+    the whole trial registry, and factor attribution. None of it changes a weight."""
+    from candleisgreen.composite.v0 import build
+    from candleisgreen.data.instruments import InstrumentMaster
+    from candleisgreen.data.pit_store import PointInTimeStore
+    from candleisgreen.sources import french, recorder
+    from candleisgreen.sources.alpaca import AlpacaData
+    from candleisgreen.sources.alpaca_fake import FakeAlpacaTransport
+
+    cfg, reg, *_ = research
+    cfg = cfg.model_copy(update={"analytics": cfg.analytics.model_copy(update={"benchmark_symbol": "BIGX"})})
+    now = datetime(2026, 11, 19, 21, 20, tzinfo=UTC)
+    store = PointInTimeStore()
+    master = InstrumentMaster(store.connection)
+    recorder.backfill(date(2025, 6, 2), date(2026, 11, 19), AlpacaData(FakeAlpacaTransport(now=now), cfg.sources.alpaca),
+                      store, master, now, cfg)
+    table, vintages = french.fetch(cfg, fake=True)
+    plain = build(store, master, reg, cfg, date(2026, 11, 19), now)
+    rec = build(store, master, reg, cfg, date(2026, 11, 19), now,
+                factors=(table, {"data_through": max(table.index).isoformat()}))
+    for a, b in zip(plain["signals"], rec["signals"]):
+        assert a["capital_weight"] == b["capital_weight"] and a["weight"] == b["weight"]  # measurement only
+    for s in rec["signals"]:
+        p = s["platform"]
+        assert p["performance"]["status"] == "OK" and p["performance"]["days"] > 100
+        assert {"cagr", "max_drawdown", "sortino_annual", "tail"} <= set(p["performance"])
+        assert p["performance"]["regimes"]["status"] == "OK"
+        assert p["deflated_sharpe"]["trials"] == reg.variant_count()
+        assert p["factors"]["status"] == "OK" and p["factors"]["factor_data_through"] == max(table.index).isoformat()
+    assert plain["signals"][0]["platform"]["factors"]["status"] == "NOT AVAILABLE"

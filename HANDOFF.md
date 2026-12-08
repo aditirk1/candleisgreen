@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Last updated: 2026-12-05. Working branch: `ux-redesign-intelligence`, draft pull request https://github.com/aditirk1/candleisgreen/pull/2, based on `spec-review-and-phase0` (draft pull request https://github.com/aditirk1/candleisgreen/pull/1).
+Last updated: 2026-12-08. Working branch: `ux-redesign-intelligence`, draft pull request https://github.com/aditirk1/candleisgreen/pull/2, based on `spec-review-and-phase0` (draft pull request https://github.com/aditirk1/candleisgreen/pull/1).
 
 ## Options, crypto, forex and futures (branch `multi-asset-research`, based on `ux-redesign-intelligence`)
 
@@ -18,6 +18,21 @@ Each asset class now records eight levels in `config/capabilities.yaml` (entries
 | 6. Live checks | Six live checks passed on 2026-11-28. Every run prints how many passed tests used live calls, real recorded responses, documented shapes with invented values, or offline logic | See `TEST_RESULTS.md` |
 
 Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA (need your credentials), CME (site did not answer), Kraken (license unconfirmed).
+
+### Measurement tools, group A of the QuantGuild review, 2026-12-08
+
+Aditi asked for the measurement group first (D-165 to D-168). Everything here describes results that already happened. No weight, signal or order reads any of it.
+
+| Part | What it does | Tested by |
+| --- | --- | --- |
+| Performance report (`analytics/performance.py`) | Yearly growth rate (CAGR), loss from swings (volatility drag), largest fall with its dates, longest time below a high, Sortino ratio, one-day historical value at risk and expected shortfall at 95%, skew and kurtosis, and results on calm, normal and turbulent days split by the benchmark's volatility over the 21 days before each day | `tests/test_analytics.py` |
+| Deflated Sharpe ratio (`research/overfitting.py`) | Bailey and Lopez de Prado (2012, 2014). The chance a Sharpe ratio beats the best result expected by luck from every trial in the experiment registry. Needs 5 trials that stored `sharpe_annual`, and academic reproductions now store it | Best of 200 noise strategies fails, a real edge passes, formula checks |
+| Probability of backtest overfitting | CSCV with 16 blocks (12,870 splits). Shows NOT AVAILABLE until a parameter search stores the daily returns of each variant | Noise gives about 0.5, a real edge gives a low value |
+| Alpha and beta (`analytics/attribution.py`) | Regression of the paper record on SPY with Newey-West errors. Home shows market exposure, and More measures shows alpha with its t-statistic | Recovers a known beta, API test |
+| Factor attribution | Fama-French five factors and momentum from the Kenneth French library (`sources/french.py`), refreshed weekly by the overnight review. Reporting only, kept out of the point-in-time store | Fixture in the documented shape, one live download check |
+| Website | Home, Performance: five measure tiles and a More measures section. Backtests: a Risk and luck checks table per signal | API tests, Playwright |
+
+The French library data currently runs to 2026-09-30, about two months behind. Factor attribution works on backtests now and on the paper record once it is older than the lag.
 
 ### Continuous trading, 2026-12-06
 
