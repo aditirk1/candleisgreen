@@ -18,7 +18,7 @@ def test_refresh_runs_only_data_jobs_and_records_each_result(tmp_path):
     now = datetime(2026, 11, 20, 22, 0, tzinfo=UTC)
     out = scheduler.refresh(tmp_path, CFG, fake=True, now=now)
     assert [r["job"] for r in out] == list(scheduler.DATA_JOBS)
-    assert set(scheduler.DATA_JOBS) == {"fx", "macro", "global_factors", "record", "trials", "ownership", "sec_fundamentals", "factors"}
+    assert set(scheduler.DATA_JOBS) == {"fx", "macro", "global_factors", "record", "trials", "ownership", "sec_fundamentals", "factors", "treasury"}
     for r in out:
         beat = jobs.read_heartbeat(tmp_path / "heartbeats" / r["job"])
         assert beat and beat["status"] in ("ok", "not_available", "failed"), r
@@ -77,7 +77,7 @@ def test_the_live_scheduler_never_schedules_an_order_job():
     assert set(scheduler.ORDER_SLOTS) <= {s[0] for s in scheduler.scheduled_slots(CFG, data_only=False)}
     for slot in data_only:
         assert {name for name, _ in scheduler.JOBS[slot]} <= {"fx", "macro", "global_factors", "record", "review", "clusters", "trials",
-                                                              "ownership", "sec_fundamentals", "factors"}
+                                                              "ownership", "sec_fundamentals", "factors", "treasury"}
 
 
 def test_make_live_starts_the_data_only_scheduler_on_var_live():

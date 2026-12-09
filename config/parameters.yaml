@@ -313,3 +313,12 @@ parameters:
   analytics.volatility.targeting.max_leverage: {basis: provisional, review: "No borrowing in the study by default. Moreira and Muir (2017) allow leverage, which needs financing"}
   analytics.volatility.targeting.rebalance_band: {basis: provisional, review: "Trade only when the target weight moves by more than 0.10, to limit turnover"}
   analytics.volatility.targeting.financing_rate_annual: {basis: provisional, review: "Cost of any borrowed part of the position. Used only when max_leverage is above 1"}
+  sources.treasury.csv_url: {basis: external_fact, source: "Daily Treasury Par Yield Curve Rates CSV link on home.treasury.gov", as_of: "2026-12-09"}
+  sources.treasury.publish_time_local: {basis: external_fact, source: "Treasury Yield Curve Methodology: usually available by 6:00 PM Eastern Time each trading day", as_of: "2026-12-09"}
+  sources.treasury.usable_time_local: {basis: safeguard, change_policy: "Aditi approves. Two hours after the usual posting time, because Treasury says usually"}
+  sources.treasury.history_start_year: {basis: provisional, review: "The first year of the yearly CSV files. The 1-month yield starts in 2001"}
+  sources.treasury.request_pause_seconds: {basis: provisional, review: "A pause between yearly files so the backfill stays light on the site"}
+  sources.treasury.license: {basis: external_fact, source: "config/licenses.yaml us_treasury", as_of: "2026-12-09"}
+  analytics.yield_curve.lambda_per_month: {basis: provisional, review: "Diebold and Li (2006): curvature loading peaks at 30 months. A fitted lambda is the alternative"}
+  analytics.yield_curve.min_maturities: {basis: provisional, review: "Fewest maturities for a three-factor fit with some redundancy. Early years have 6 to 11"}
+  analytics.yield_curve.history_years: {basis: provisional, review: "Years of daily factors sent to the screen"}

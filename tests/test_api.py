@@ -155,3 +155,19 @@ def test_volatility_compares_forecasts_and_runs_the_targeting_study(tmp_path):
     assert again == out
     assert short["status"] == "NOT AVAILABLE" and "needs" in short["reason"]
     assert missing["status"] == "NOT AVAILABLE"
+
+
+def test_yield_curve_fits_recorded_treasury_yields(tmp_path):
+    from candleisgreen.sources import treasury
+
+    env = build_env(tmp_path, "manual_simulation")
+    env.store.close()
+    with risk_service(tmp_path / "risk") as (risk, _):
+        api = TestClient(create_app(tmp_path, risk.base_url, env.cfg, clock=lambda: EXEC_NOW))
+        empty = api.get("/api/yield-curve").json()
+        treasury.refresh(tmp_path, EXEC_NOW, env.cfg, fake=True)
+        out = api.get("/api/yield-curve").json()
+    assert empty["status"] == "NOT AVAILABLE" and "overnight" in empty["reason"]
+    assert out["status"] == "OK" and out["date"] == "2026-11-19"  # the clock is 09:40 New York on the 20th
+    assert len(out["observed"]) == 14 and out["factors"]["now"]["rmse"] < 0.25
+    assert out["spreads"]["10y_minus_3m"] is not None and out["history"][-1]["date"] == "2026-11-19"

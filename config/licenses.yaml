@@ -45,7 +45,17 @@ licenses:
     description: FRED and ALFRED terms of use
     research: permitted
     paper_trading: unverified
-    note: Some series carry third-party copyright. Check per series before trading use
+    note: "Read 2026-12-09. The terms bar storing or caching FRED content, or incorporating it in any database, and use in developing or training software or machine learning, without the St. Louis Fed's written consent. Aditi chose on 2026-12-09 to keep the six stored series for personal, non-commercial research (DECISIONS D-172). No new FRED series are added. Some series carry third-party copyright"
+  us_treasury:
+    description: US Treasury daily par yield curve rates, home.treasury.gov
+    research: permitted
+    paper_trading: permitted
+    note: "US government data. The Treasury pages read on 2026-12-09 state no copyright, license or reuse limit"
+  cboe_vix:
+    description: Cboe VIX index history from cboe.com
+    research: not_permitted
+    paper_trading: not_permitted
+    note: "Cboe website terms, read 2026-12-09: one copy for personal non-commercial use, and no storing in an electronic retrieval system without Cboe's prior written consent. Not collected"
   kraken_public:
     description: Kraken public market data (OHLC, ticker, order book)
     research: unverified

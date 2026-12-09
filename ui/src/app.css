@@ -177,3 +177,8 @@ details.tech summary { cursor: pointer; font-weight: 600; }
 .panel h3 { font-size: var(--fs-sm); margin: 8px 0 6px; }
 td .field, .facts .field { width: 100%; min-width: 0; box-sizing: border-box; }
 td select.field { min-width: 76px; }
+.curve-plot { width: 100%; max-width: 720px; height: auto; display: block; margin: 4px 0 8px; }
+.curve-plot .grid-line { stroke: var(--chart-grid); stroke-width: 1; }
+.curve-plot .axis-text { fill: var(--chart-text); font-size: 11px; font-family: var(--font-ui); }
+.curve-plot .fit-line { stroke: var(--chart-line); stroke-width: 2; }
+.curve-plot .obs-dot { fill: var(--surface); stroke: var(--chart-line); stroke-width: 2; }

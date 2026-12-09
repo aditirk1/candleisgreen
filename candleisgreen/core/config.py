@@ -319,12 +319,22 @@ class TrialsSourceConfig(_Section):
     license: str
 
 
+class TreasurySourceConfig(_Section):
+    csv_url: str
+    publish_time_local: str
+    usable_time_local: str
+    history_start_year: int = Field(ge=1990)
+    request_pause_seconds: float = Field(ge=0)
+    license: str
+
+
 class SourcesConfig(_Section):
     alpaca: AlpacaSourceConfig
     recorder: RecorderConfig
     sec: SecSourceConfig
     fred: FredSourceConfig
     trials: TrialsSourceConfig
+    treasury: TreasurySourceConfig
 
 
 class TsMomentumConfig(_Section):
@@ -538,6 +548,12 @@ class VolatilityConfig(_Section):
         return self
 
 
+class YieldCurveConfig(_Section):
+    lambda_per_month: float = Field(gt=0)
+    min_maturities: int = Field(ge=4)
+    history_years: int = Field(ge=1)
+
+
 class AnalyticsConfig(_Section):
     """Measurement only. Nothing here changes an order, a limit or a weight."""
     min_days_for_ratios: int = Field(ge=2)
@@ -550,6 +566,7 @@ class AnalyticsConfig(_Section):
     overfitting: OverfittingConfig
     factors: FactorsConfig
     volatility: VolatilityConfig
+    yield_curve: YieldCurveConfig
 
 
 class AppConfig(_Section):

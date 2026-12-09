@@ -714,6 +714,35 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             return out
         return with_store(run) or {"symbol": sym, "status": "NOT AVAILABLE", "reason": "Price data is busy or missing"}
 
+    @app.get("/api/yield-curve")
+    def yield_curve_view():
+        """Treasury par yields known at the clock and their Nelson-Siegel fit. Research only."""
+        from datetime import timedelta
+
+        import numpy as np
+        from ..analytics import yield_curve as yc
+        from ..sources.treasury import FIELD, MATURITIES, instrument_id
+        now = clock()
+        ycfg = cfg.analytics.yield_curve
+        start = now - timedelta(days=round(365.25 * ycfg.history_years))
+
+        def run(store, _master):
+            vals = store.as_of(now).values_between(FIELD, start, now)
+            taus = [m for m in sorted(MATURITIES.values()) if instrument_id(m) in vals]
+            if not taus:
+                return {"status": "NOT AVAILABLE", "reason": "No Treasury yields recorded yet. The overnight job collects them"}
+            by_day: dict = {}
+            for m in taus:
+                for et, v in vals[instrument_id(m)]:
+                    by_day.setdefault(et.date(), {})[m] = v
+            days = sorted(by_day)
+            matrix = np.array([[by_day[d].get(m, np.nan) for m in taus] for d in days])
+            out = yc.summary(days, taus, matrix, ycfg.lambda_per_month, ycfg.min_maturities)
+            out.update({"source": "US Treasury daily par yield curve rates", "first": days[0].isoformat(),
+                        "units": "Percent a year", "note": "Descriptive. No model, signal or order reads it"})
+            return out
+        return with_store(run) or {"status": "NOT AVAILABLE", "reason": "Data is busy or missing"}
+
     @app.get("/api/company/{symbol}")
     def company_view(symbol: str):
         """Company intelligence page. Every metric has a source, a period and its age in days."""

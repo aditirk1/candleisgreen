@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-12-09, **549 passed, 13 skipped, 0 failed** on Python 3.13. The 13 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-12-09, **563 passed, 14 skipped, 0 failed** on Python 3.13. The 14 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 
@@ -14,6 +14,13 @@ uses invented values in a source's documented format and is not evidence the liv
 
 `.venv/bin/python -m pytest`: **412 passed, 8 skipped, 0 failed**.
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
+
+### Treasury yield curve, 2026-12-09
+
+Full suite **563 passed, 14 skipped, 0 failed**. Evidence line: live API calls 0 passed and 14 skipped, real recorded responses 8, documented shape with invented values 25, offline logic 530.
+New: `tests/test_treasury.py`, 13 tests: the real 2025 and 2026 Treasury files (recorded), refused unknown columns and other files, the host allowlist, usable time 20:00 New York, a changed value as a new vintage that a past view does not see, which years to fetch, collection stored once, one failed year keeping the others, the curvature loading peak, exact recovery of a known curve, the fit on real curves with the spreads, too few maturities, and a check that no model or order module reads yields.
+`tests/test_live_sources.py::test_treasury_par_yield_curve_download_and_parse` passed live on 2026-12-09 with `CANDLE_LIVE=1`.
+`tests/test_api.py::test_yield_curve_fits_recorded_treasury_yields`. Frontend type check and build passed. Playwright: 127 browser checks passed, including the Yield curve tab, checked by screenshot in both themes.
 
 ### Volatility forecasts and targeting (group B), 2026-12-09
 

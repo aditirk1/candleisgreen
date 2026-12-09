@@ -153,6 +153,9 @@ def build(workdir: Path) -> None:
 
     for slot, when in (("asia_pacific", datetime(2026, 11, 20, 8, 0, tzinfo=UTC)), ("europe", datetime(2026, 11, 20, 17, 0, tzinfo=UTC))):
         run_slot(slot, when, workdir, cfg, True)
+    from .sources import treasury
+
+    treasury.refresh(workdir, datetime(2026, 11, 20, 17, 0, tzinfo=UTC), cfg, fake=True)  # recorded real Treasury files
     write_heartbeat(workdir, "record", "ok", rec2, {"sessions": [d2.isoformat()], "synthetic": True})
 
 

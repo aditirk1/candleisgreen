@@ -104,7 +104,7 @@ def test_a_week_of_follow_the_sun_jobs_runs_with_no_manual_step(tmp_path):
     jobs.run("record", tmp_path, fake=True, now=datetime(2026, 11, 13, 21, 20, tzinfo=UTC))
     report = scheduler.run_week(date(2026, 11, 14), tmp_path, fake=True)
     assert report.ok, report.failures
-    assert len(report.runs) == 7 * 14  # 14 jobs a day, including SEC company financials and factor data overnight
+    assert len(report.runs) == 7 * 15  # 15 jobs a day, including SEC company financials, factor data and Treasury yields overnight
     cluster_runs = [r["detail"]["run_id"] for r in report.runs if r["job"] == "clusters"]
     assert len(set(cluster_runs)) == 1  # computed once, then reused until the refresh is due
     assert {r["slot"] for r in report.runs} == {"asia_pacific", "europe", "us_preopen", "us_execution", "us_expiry", "us", "us_decision",

@@ -19,6 +19,19 @@ Each asset class now records eight levels in `config/capabilities.yaml` (entries
 
 Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA (need your credentials), CME (site did not answer), Kraken (license unconfirmed).
 
+### Treasury yield curve and data terms, 2026-12-09
+
+| Part | What it does | Tested by |
+| --- | --- | --- |
+| Treasury source (`sources/treasury.py`) | Daily par yields for 14 maturities from home.treasury.gov, one CSV per year, back to 1990 on the first run, then the current year in the overnight review. A value is usable from 20:00 New York on its date, two hours after Treasury's usual posting. A changed value is a new vintage usable only from when it was seen | `tests/test_treasury.py` on the real 2025 and 2026 files (recorded), and a live download check that passed |
+| Nelson-Siegel fit (`analytics/yield_curve.py`) | Level, slope and curvature each day with lambda 0.0609 (Diebold and Li 2006), the fitted curve, and the 10y minus 3m and 10y minus 2y spreads with days inverted in the past year | Exact recovery of a known curve, fit error under 0.25 points on real curves |
+| Website | Research, Yield curve: curve plot, spreads, the three parts now, a month ago and a year ago, and a chart of long minus short. `GET /api/yield-curve`. The demo carries the real 2025 and 2026 files | API test, Playwright |
+
+Data terms read on 2026-12-09 (D-172 to D-174):
+- FRED: the terms bar storing FRED content in a database and using it to develop or train software or machine learning, without the St. Louis Fed's written consent. Aditi chose to keep the six stored series as they are. No new FRED series are added.
+- Cboe: VIX history may be viewed and downloaded once for personal use, and not stored electronically without Cboe's written consent. VIX is not collected, so the volatility risk premium (implied minus realized volatility) stays NOT AVAILABLE.
+- Treasury: no copyright, license or reuse limit stated. Used for the yield curve.
+
 ### Volatility forecasts and targeting, group B, 2026-12-09
 
 Aditi approved group B (D-169 to D-171). Research only. The research portfolio still sizes signals with its 63-day trailing estimate, and no order, limit or weight reads any of this.

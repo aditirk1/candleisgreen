@@ -226,3 +226,18 @@ def test_kenneth_french_daily_factors_download_and_parse(tmp_path):
     assert {"Mkt-RF", "SMB", "HML", "RMW", "CMA", "RF", "Mom"} <= set(table.columns)
     assert min(table.index) <= date(1963, 7, 1) and max(table.index) >= date(2026, 6, 30)
     assert table["Mkt-RF"].abs().max() < 0.25  # decimals, not percent
+
+
+def test_treasury_par_yield_curve_download_and_parse():
+    """The real current-year file: known columns, recent dates, percent values in a sane range."""
+    from datetime import date, datetime, timezone
+
+    from candleisgreen.core.config import load_config
+    from candleisgreen.sources import treasury
+
+    cfg = load_config()
+    year = datetime.now(timezone.utc).year
+    rows, source = treasury.fetch_year(year, cfg.sources.treasury, fake=False)
+    assert rows and rows[-1][0] >= date(year, 1, 2) and "Treasury" in source
+    last = rows[-1][1]
+    assert {1, 3, 24, 120, 360} <= set(last) and all(-1 < v < 25 for v in last.values())

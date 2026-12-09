@@ -32,6 +32,7 @@ Q2 was closed on 2026-11-17 by the no-subscription rule: the free IEX feed only.
 
 - Hard limit values in the risk table. Defaults are in `config/default.yaml` under `risk.hard_limits`, classified as safeguards and unchanged.
 - Volatility estimator for the research portfolio. It sizes each signal with a plain 63-day trailing estimate (D-014). Research, Volatility now shows whether EWMA, GARCH, HAR or a range estimator forecasts better on recorded data. Switching changes every signal's research record, so it waits for Aditi's decision after the study runs on real SPY history (D-171).
+- VIX for the volatility risk premium. Cboe's terms need written consent to store VIX history. Aditi can submit Cboe's Request to Use Cboe Content form if she wants this study (D-174).
 - Tax professional review before any foreign fund or non-US holding. This only matters if non-US holdings ever come back into scope.
 
 ## Not available, kept in the architecture
