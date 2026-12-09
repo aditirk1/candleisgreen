@@ -513,6 +513,31 @@ class FactorsConfig(_Section):
     refresh_after_days: int = Field(gt=0)
 
 
+class TargetingConfig(_Section):
+    """Research study only. Live sizing never reads it."""
+    target_annual: float = Field(gt=0, le=1)
+    max_leverage: float = Field(gt=0)
+    rebalance_band: float = Field(ge=0)
+    financing_rate_annual: float = Field(ge=0)
+
+
+class VolatilityConfig(_Section):
+    window_days: int = Field(ge=5)
+    ewma_lambda: float = Field(gt=0, lt=1)
+    fit_days: int = Field(ge=100)
+    min_fit_days: int = Field(ge=100)
+    refit_days: int = Field(ge=1)
+    min_eval_days: int = Field(ge=20)
+    test_level: float = Field(gt=0, lt=0.5)
+    targeting: TargetingConfig
+
+    @model_validator(mode="after")
+    def _fit_window(self) -> "VolatilityConfig":
+        if self.min_fit_days > self.fit_days:
+            raise ValueError("analytics.volatility.min_fit_days must not exceed fit_days")
+        return self
+
+
 class AnalyticsConfig(_Section):
     """Measurement only. Nothing here changes an order, a limit or a weight."""
     min_days_for_ratios: int = Field(ge=2)
@@ -524,6 +549,7 @@ class AnalyticsConfig(_Section):
     hac_lag_days: int = Field(ge=0)
     overfitting: OverfittingConfig
     factors: FactorsConfig
+    volatility: VolatilityConfig
 
 
 class AppConfig(_Section):

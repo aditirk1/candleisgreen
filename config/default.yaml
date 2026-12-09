@@ -451,3 +451,16 @@ analytics:
     files: [F-F_Research_Data_5_Factors_2x3_daily_CSV.zip, F-F_Momentum_Factor_daily_CSV.zip]
     license: french_library
     refresh_after_days: 7
+  volatility:
+    window_days: 21
+    ewma_lambda: 0.94
+    fit_days: 1000
+    min_fit_days: 250
+    refit_days: 21
+    min_eval_days: 250
+    test_level: 0.05
+    targeting:
+      target_annual: 0.10
+      max_leverage: 1.0
+      rebalance_band: 0.10
+      financing_rate_annual: 0.05

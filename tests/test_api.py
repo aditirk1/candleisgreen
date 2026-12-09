@@ -131,3 +131,27 @@ def test_performance_is_not_available_with_no_record(tmp_path):
     assert p["decision_days"] == 0 and p["report"]["status"] == "NOT AVAILABLE"
     assert p["capm"]["status"] == "NOT AVAILABLE" and p["factors"]["status"] == "NOT AVAILABLE"
     assert b["overfitting"]["status"] == "NOT AVAILABLE"
+
+
+def test_volatility_compares_forecasts_and_runs_the_targeting_study(tmp_path):
+    """Group B on recorded bars. Windows shortened so the synthetic history is long enough."""
+    env = build_env(tmp_path, "manual_simulation")
+    n = len(env.store.as_of(EXEC_NOW).series(env.master.instrument_for_symbol("BIGX"), "close"))
+    env.store.close()
+    v = env.cfg.analytics.volatility.model_copy(update={"fit_days": 100, "min_fit_days": 60, "refit_days": 10,
+                                                         "min_eval_days": 40})
+    cfg = env.cfg.model_copy(update={"analytics": env.cfg.analytics.model_copy(update={"volatility": v})})
+    with risk_service(tmp_path / "risk") as (risk, _):
+        api = TestClient(create_app(tmp_path, risk.base_url, cfg, clock=lambda: EXEC_NOW))
+        out = api.get("/api/volatility/bigx").json()
+        again = api.get("/api/volatility/BIGX").json()
+        short = TestClient(create_app(tmp_path, risk.base_url, env.cfg, clock=lambda: EXEC_NOW)).get("/api/volatility/BIGX").json()
+        missing = api.get("/api/volatility/NOPE").json()
+    assert out["status"] == "OK" and out["symbol"] == "BIGX" and out["days"] == n and out["synthetic"]
+    rows = {r["estimator"]: r for r in out["comparison"]["rows"]}
+    assert set(rows) == {"baseline", "ewma", "garch", "har", "parkinson", "garman_klass", "rogers_satchell", "yang_zhang"}
+    assert rows["baseline"]["status"] == "OK" and rows["ewma"]["forecast_annual"] > 0
+    assert out["targeting"]["status"] == "OK" and out["targeting"]["rows"][0]["strategy"] == "buy_and_hold"
+    assert again == out
+    assert short["status"] == "NOT AVAILABLE" and "needs" in short["reason"]
+    assert missing["status"] == "NOT AVAILABLE"

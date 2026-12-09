@@ -124,6 +124,42 @@
    "meaning": "How often the version that did best in one half of the history does worse than the middle version in the other half",
    "formula": "Bailey, Borwein, Lopez de Prado and Zhu 2014",
    "typical": "Below 0.2 is reassuring, near 0.5 means the choice was luck"
+  },
+  "ewma": {
+   "plain": "Recent-weighted volatility",
+   "meaning": "Volatility where each past day counts a little less than the day after it, so recent swings matter most",
+   "formula": "f(t) = lambda x f(t - 1) + (1 - lambda) x r(t)^2, lambda 0.94 (RiskMetrics 1996)",
+   "typical": "Reacts within days to a calm or turbulent market"
+  },
+  "garch": {
+   "plain": "Fitted volatility model",
+   "meaning": "A model fitted to the history that lets volatility jump after a big move and drift back toward its long-run level",
+   "formula": "h(t) = omega + alpha x r(t - 1)^2 + beta x h(t - 1) (Bollerslev 1986)",
+   "typical": "alpha near 0.1 and beta near 0.9 for stock indexes"
+  },
+  "har": {
+   "plain": "Daily, weekly and monthly volatility mix",
+   "meaning": "Forecasts tomorrow's variance from yesterday's, last week's and last month's average variance",
+   "formula": "Corsi 2009. Here built on daily high-low ranges, because no intraday data is recorded",
+   "typical": "Often the hardest forecast to beat with intraday data"
+  },
+  "range_volatility": {
+   "plain": "Volatility from the daily high and low",
+   "meaning": "Uses each day's open, high, low and close, which carry more information than the close alone",
+   "formula": "Parkinson 1980, Garman-Klass 1980, Rogers-Satchell 1991, Yang-Zhang 2000",
+   "typical": "The first three miss the overnight gap and read low"
+  },
+  "qlike": {
+   "plain": "Forecast error score",
+   "meaning": "Scores a variance forecast against the next day's squared return. It ranks forecasts correctly even though one day's move is a noisy measure",
+   "formula": "ln(forecast) + next squared return / forecast (Patton 2011)",
+   "typical": "Only differences between forecasts matter. Lower is better"
+  },
+  "vol_targeting": {
+   "plain": "Sizing to a steady swing",
+   "meaning": "Holds more when forecast volatility is low and less when it is high, aiming for the same volatility every day",
+   "formula": "weight = target / forecast volatility, capped (Moreira and Muir 2017)",
+   "typical": "Lowers the largest fall. The effect on return varies by asset"
   }
  },
  "prerequisites": {
@@ -200,6 +236,26 @@
   "pbo": [
    "trial_count",
    "sharpe"
+  ],
+  "ewma": [
+   "volatility"
+  ],
+  "garch": [
+   "volatility",
+   "ewma"
+  ],
+  "har": [
+   "volatility"
+  ],
+  "range_volatility": [
+   "volatility"
+  ],
+  "qlike": [
+   "volatility"
+  ],
+  "vol_targeting": [
+   "volatility",
+   "max_drawdown"
   ]
  }
 }

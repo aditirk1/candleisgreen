@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Last updated: 2026-12-08. Working branch: `ux-redesign-intelligence`, draft pull request https://github.com/aditirk1/candleisgreen/pull/2, based on `spec-review-and-phase0` (draft pull request https://github.com/aditirk1/candleisgreen/pull/1).
+Last updated: 2026-12-09. Working branch: `ux-redesign-intelligence`, draft pull request https://github.com/aditirk1/candleisgreen/pull/2, based on `spec-review-and-phase0` (draft pull request https://github.com/aditirk1/candleisgreen/pull/1).
 
 ## Options, crypto, forex and futures (branch `multi-asset-research`, based on `ux-redesign-intelligence`)
 
@@ -18,6 +18,19 @@ Each asset class now records eight levels in `config/capabilities.yaml` (entries
 | 6. Live checks | Six live checks passed on 2026-11-28. Every run prints how many passed tests used live calls, real recorded responses, documented shapes with invented values, or offline logic | See `TEST_RESULTS.md` |
 
 Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA (need your credentials), CME (site did not answer), Kraken (license unconfirmed).
+
+### Volatility forecasts and targeting, group B, 2026-12-09
+
+Aditi approved group B (D-169 to D-171). Research only. The research portfolio still sizes signals with its 63-day trailing estimate, and no order, limit or weight reads any of this.
+
+| Part | What it does | Tested by |
+| --- | --- | --- |
+| Estimators (`analytics/volatility.py`) | Plain trailing baseline, EWMA (RiskMetrics), GARCH(1,1) by maximum likelihood, HAR on daily range variance, Parkinson, Garman-Klass, Rogers-Satchell and Yang-Zhang. GARCH and HAR refit monthly on the four years before each fit date | `tests/test_volatility.py`: GARCH recovers known parameters, range estimators on simulated intraday paths, overnight gaps, invalid bars kept missing, and no forecast changes when later days change |
+| Forecast comparison | Each one-day-ahead forecast scored against the next squared return with QLIKE and squared error (Patton 2011). Diebold-Mariano test against the baseline with Newey-West errors. Spec rule: a level B model must beat level A out of sample | GARCH beats the baseline on GARCH data. Short histories say NOT AVAILABLE |
+| Targeting study | The same asset held at 10% volatility with each estimator, against buy and hold. Weight set at each close, capped at 1.0, traded only outside a 0.10 band, after spread and any financing. Cash earns zero | Weight timing, the cap, the band, costs, financing, volatility near target on GARCH data |
+| Website | Research, Volatility: ticker box (SPY by default), which forecast works best, scores in advanced mode, and the sizing table. `GET /api/volatility/{symbol}` | API test, Playwright |
+
+The study needs 502 recorded closes (one year to fit, one year to score). The backfill from 2016 gives SPY about 2,700 on `var/live`. The demo history is too short and says so.
 
 ### Measurement tools, group A of the QuantGuild review, 2026-12-08
 

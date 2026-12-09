@@ -104,6 +104,11 @@ await page.getByRole("button", { name: "Capture", exact: true }).click();
 await page.getByText(/Automatic retrieval is not allowed for papers\.example\.org/).first().waitFor();
 check(true, "inbox asks for input instead of fetching a link");
 await page.screenshot({ path: `${out}/research-terminal.png`, fullPage: true });
+await tab("Research sections", "Volatility");
+await page.getByRole("heading", { name: /^Volatility forecasts for / }).waitFor();
+await page.waitForFunction(() => !document.querySelector("[data-testid=volatility]")?.textContent?.includes("Loading"), null, { timeout: 30000 });
+check((await page.getByRole("table", { name: "Forecast comparison" }).count()) === 1 || (await page.locator("[data-testid=volatility] .na").count()) > 0,
+  "volatility tab shows the forecast comparison or a reason it is not available");
 await tab("Research sections", "Today");
 await page.getByRole("button", { name: "Decline" }).click();
 await page.getByRole("cell", { name: "Declined" }).first().waitFor({ timeout: 5000 }).catch(() => {});
@@ -423,7 +428,7 @@ for (const v of ["Options", "Crypto", "Forex", "Futures"]) {
   leaks(`Asset classes ${v}`, await ownText(page.locator("main")));
 }
 await nav("Research");
-for (const sub of ["Today", "Research ideas", "Capture inbox"]) {
+for (const sub of ["Today", "Research ideas", "Volatility", "Capture inbox"]) {
   await tab("Research sections", sub);
   await page.waitForTimeout(500);
   const t = await ownText(page.locator("main"));

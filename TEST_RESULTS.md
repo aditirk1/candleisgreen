@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-12-08, **532 passed, 13 skipped, 0 failed** on Python 3.13. The 13 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-12-09, **549 passed, 13 skipped, 0 failed** on Python 3.13. The 13 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 
@@ -14,6 +14,13 @@ uses invented values in a source's documented format and is not evidence the liv
 
 `.venv/bin/python -m pytest`: **412 passed, 8 skipped, 0 failed**.
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
+
+### Volatility forecasts and targeting (group B), 2026-12-09
+
+Full suite **549 passed, 13 skipped, 0 failed**. Evidence line: live API calls 0 passed and 13 skipped, real recorded responses 6, documented shape with invented values 25, offline logic 518.
+New: `tests/test_volatility.py`, 16 tests: the baseline and EWMA definitions, the GARCH filter against a plain loop, GARCH parameter recovery on 4,000 simulated days, range estimators on simulated intraday paths, overnight gaps missed by trading-hours estimators and kept by Yang-Zhang, invalid bars kept missing, no forecast moving when later days change, refused bad closes, GARCH beating the baseline on GARCH data, too few scored days, target weight cap and band, weight timing, costs and financing, volatility near target, a short history, and a check that only the API imports the module.
+`tests/test_api.py::test_volatility_compares_forecasts_and_runs_the_targeting_study` on recorded synthetic bars.
+Frontend type check and build passed. Playwright: 126 browser checks passed, including the new Volatility tab.
 
 ### Measurement tools (group A), 2026-12-08
 

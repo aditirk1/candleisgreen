@@ -4,6 +4,7 @@ import { timeET } from "../format";
 import { dataLabel, humanize, plainReason, signalName, statusName, studyName } from "../labels";
 import { Tech } from "../stock";
 import { InboxPanel } from "./Inbox";
+import { VolatilityPanel } from "../volatility";
 
 type Experiment = { experiment_id: string; claim_id: string; study_type: string; status: string; plan: Record<string, unknown>; result: Record<string, unknown> | null; registered_at: string; completed_at: string | null; variants: number; selection_note: string };
 type Claim = { claim_id: string; status: string; signal_id: string | null; tier: number | null; card: { title: string; reported_effect?: { monthly_return_pct: number; t_stat: number; sample: number[] }; replication_quality_in_source?: string } };
@@ -28,7 +29,7 @@ function ExperimentRow({ e }: { e: Experiment }) {
 
 const EXP_HEAD = <thead><tr><th>Test</th><th>Result</th><th className="num">Average return (% a month)</th><th className="num">t-statistic</th><th className="num">Months</th><th>Pass rule, set before testing</th><th className="num">Versions tried</th><th>Registered</th></tr></thead>;
 
-const RESEARCH_TABS: [string, string][] = [["digest", "Today"], ["claims", "Research ideas"], ["inbox", "Capture inbox"]];
+const RESEARCH_TABS: [string, string][] = [["digest", "Today"], ["claims", "Research ideas"], ["volatility", "Volatility"], ["inbox", "Capture inbox"]];
 
 export function ResearchScreen({ tick, focus }: { tick: number; focus: string | null }) {
   const [tab, setTab] = useState(focus ? "claims" : "digest");
@@ -48,6 +49,7 @@ export function ResearchScreen({ tick, focus }: { tick: number; focus: string | 
           {RESEARCH_TABS.map(([k, label]) => <button key={k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>{label}</button>)}
         </div>
       </div>
+      {tab === "volatility" && <VolatilityPanel tick={tick} />}
       {tab === "inbox" && <>
       <InboxPanel tick={tick} />
       </>}

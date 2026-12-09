@@ -675,6 +675,45 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
                     "note": "Prices adjusted for splits and dividends. Volume as reported. Daily bars only"}
         return with_store(run) or {"symbol": sym, "status": "NOT AVAILABLE", "reason": "Price data is busy or missing"}
 
+    vol_cache: dict = {}
+
+    @app.get("/api/volatility/{symbol}")
+    def volatility_view(symbol: str):
+        """Volatility forecasts compared out of sample, and the volatility targeting study, for one
+        symbol. Research only: no order, limit or weight reads it."""
+        import numpy as np
+        from ..analytics import performance as perf
+        from ..analytics import volatility as vol
+        from ..data.adjust import adjust_closes
+        sym, now = symbol.upper(), clock()
+
+        def run(store, master):
+            iid = master.instrument_for_symbol(sym)
+            if iid is None:
+                return {"symbol": sym, "status": "NOT AVAILABLE", "reason": f"{sym} is not in the recorded data"}
+            view = store.as_of(now)
+            closes = view.series(iid, "close")
+            raw = [(o.event_time.date(), o.value) for o in closes]
+            if not raw:
+                return {"symbol": sym, "status": "NOT AVAILABLE", "reason": f"No closes recorded for {sym}"}
+            key = (sym, raw[-1][0], len(raw), now.date())
+            if key in vol_cache:
+                return vol_cache[key]
+            fields = {f: {o.event_time.date(): o.value for o in view.series(iid, f)} for f in ("open", "high", "low")}
+            adj = dict(adjust_closes(raw, master.actions(iid), now.date()))
+            dates = [d for d, _ in raw]
+            factor = np.array([adj[d] / c if c else np.nan for d, c in raw])
+            o, h, l = (np.array([fields[f].get(d, np.nan) for d in dates], dtype=float) * factor for f in ("open", "high", "low"))
+            c = np.array([adj[d] for d in dates], dtype=float)
+            out = vol.study(o, h, l, c, [d.isoformat() for d in dates], cfg.analytics, cfg.research.default_half_spread,
+                            cfg.composite.research_portfolio.trading_days_per_year, perf.report)
+            out.update({"symbol": sym, "source": closes[-1].vendor,
+                        "synthetic": closes[-1].vendor.endswith("synthetic")})
+            vol_cache.clear()
+            vol_cache[key] = out
+            return out
+        return with_store(run) or {"symbol": sym, "status": "NOT AVAILABLE", "reason": "Price data is busy or missing"}
+
     @app.get("/api/company/{symbol}")
     def company_view(symbol: str):
         """Company intelligence page. Every metric has a source, a period and its age in days."""

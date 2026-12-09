@@ -302,3 +302,14 @@ parameters:
   analytics.factors.files: {basis: external_fact, source: "File names on the Kenneth French data library page", as_of: "2026-12-08"}
   analytics.factors.license: {basis: external_fact, source: "Copyright notice in each file, no license text. config/licenses.yaml", as_of: "2026-12-08"}
   analytics.factors.refresh_after_days: {basis: provisional, review: "The library updates monthly. A weekly check finds a new file within a week"}
+  analytics.volatility.window_days: {basis: provisional, review: "One trading month for the plain trailing baseline and the range estimators"}
+  analytics.volatility.ewma_lambda: {basis: provisional, review: "RiskMetrics (1996) value for daily data. The forecast comparison shows whether it suits each asset"}
+  analytics.volatility.fit_days: {basis: provisional, review: "About four years of daily data for each GARCH and HAR fit"}
+  analytics.volatility.min_fit_days: {basis: provisional, review: "About one year before the first GARCH or HAR forecast"}
+  analytics.volatility.refit_days: {basis: provisional, review: "Monthly refits. Parameters move slowly, and each fit uses only data up to its date"}
+  analytics.volatility.min_eval_days: {basis: provisional, review: "About one year of forecasts before a comparison is shown"}
+  analytics.volatility.test_level: {basis: provisional, review: "Two-sided level for the Diebold-Mariano comparison against the baseline"}
+  analytics.volatility.targeting.target_annual: {basis: provisional, review: "The spec's 10% research volatility"}
+  analytics.volatility.targeting.max_leverage: {basis: provisional, review: "No borrowing in the study by default. Moreira and Muir (2017) allow leverage, which needs financing"}
+  analytics.volatility.targeting.rebalance_band: {basis: provisional, review: "Trade only when the target weight moves by more than 0.10, to limit turnover"}
+  analytics.volatility.targeting.financing_rate_annual: {basis: provisional, review: "Cost of any borrowed part of the position. Used only when max_leverage is above 1"}
