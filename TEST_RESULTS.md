@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-12-10, **587 passed, 14 skipped, 0 failed** on Python 3.13. The 14 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-12-10, **588 passed, 14 skipped, 0 failed** on Python 3.13. The 14 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 
@@ -16,6 +16,8 @@ uses invented values in a source's documented format and is not evidence the liv
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
 
 ### Stale feed fixes, 2026-12-10
+
+Fifth round: **588 passed, 14 skipped, 0 failed**. New: a simulated FRED that counts one more vintage date than it lists, as seen live (2,001 for 2,000), still gives the same rows as one unlimited request.
 
 Fourth round: **587 passed, 14 skipped, 0 failed** (offline logic 554). New in `tests/test_macro.py`: a simulated FRED with its vintage-date limit, where reading in windows gives exactly the same rows and observations as one unlimited request, and other FRED errors are not retried. Live on Aditi's Mac 2026-12-10: five of six FRED series loaded with her key, DGS10 refused for the vintage limit (before this fix).
 

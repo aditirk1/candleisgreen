@@ -142,12 +142,23 @@ def all_vintages(transport, series_id: str, page: int = 100000, max_vintages: in
         if "vintage dates" not in str(exc):
             raise
     dates = vintage_dates(transport, series_id)
+
+    def window(lo: int, hi: int) -> list[dict]:
+        """Vintage dates[lo:hi]. FRED's own count can differ from its date list by one (2,001 counted for a
+        window of 2,000 listed dates), so a window it still refuses is split in half and read again."""
+        start = dates[lo] if lo else ALL_START
+        end = (date.fromisoformat(dates[hi]) - timedelta(days=1)).isoformat() if hi < len(dates) else ALL_END
+        try:
+            return _rows(transport, series_id, start, end, page)
+        except FredError as exc:
+            if "vintage dates" not in str(exc) or hi - lo < 2:
+                raise
+            mid = (lo + hi) // 2
+            return window(lo, mid) + window(mid, hi)
+
     rows = []
     for i in range(0, len(dates), max_vintages):
-        chunk = dates[i:i + max_vintages]
-        nxt = dates[i + max_vintages] if i + max_vintages < len(dates) else None
-        end = (date.fromisoformat(nxt) - timedelta(days=1)).isoformat() if nxt else ALL_END
-        rows += _rows(transport, series_id, chunk[0] if i else ALL_START, end, page)
+        rows += window(i, min(i + max_vintages, len(dates)))
     return _merge(rows)
 
 

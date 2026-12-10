@@ -133,3 +133,22 @@ def test_other_fred_errors_are_not_retried_in_windows():
             raise macro.FredError(400, "Bad Request. The value for variable api_key is not registered.")
     with pytest.raises(macro.FredError, match="not registered"):
         macro.all_vintages(Refuses(), "DGS10")
+
+
+def test_a_window_fred_still_refuses_is_split_until_it_fits():
+    """Aditi's live run: FRED counted 2,001 vintage dates in a window of 2,000 listed dates."""
+    class CountsOneMore(_VintageLimitedFred):
+        def get(self, path, params):
+            if path == "series/observations":
+                from datetime import date as _d
+                lo, hi = _d.fromisoformat(params["realtime_start"]), _d.fromisoformat(params["realtime_end"])
+                inside = [v for v in self.vintages if lo <= v <= hi]
+                if len(inside) + 1 > self.limit:
+                    raise macro.FredError(400, f"Bad Request. There are {len(inside) + 1} vintage dates in the specified "
+                                               f"real-time period. This exceeds the maximum number of vintage dates allowed")
+            return super().get(path, params)
+
+    unlimited = macro.all_vintages(_VintageLimitedFred(10_000), "DGS10")
+    windowed = macro.all_vintages(CountsOneMore(7), "DGS10", max_vintages=7)
+    key = lambda r: (r["date"], r["realtime_start"])
+    assert sorted(windowed, key=key) == sorted(unlimited, key=key)
