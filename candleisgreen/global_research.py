@@ -65,7 +65,7 @@ def refresh_macro(workdir: Path, now: datetime, cfg, fake: bool) -> dict:
     fetched, failed = {}, {}
     for s in series:  # one refused series does not stop the others
         try:
-            fetched[s.id] = macro.to_observations(s.id, macro.all_vintages(transport, s.id), fc, s.license, now)
+            fetched[s.id] = macro.to_observations(s.id, macro.all_vintages(transport, s.id, max_vintages=fc.max_vintage_dates), fc, s.license, now)
         except Exception as exc:  # noqa: BLE001
             failed[s.id] = str(exc) if isinstance(exc, macro.FredError) else f"{type(exc).__name__}: {exc}"
     if series and not fetched:

@@ -202,6 +202,7 @@ parameters:
   sources.sec.concepts: {basis: provisional, review: XBRL concepts collected for the scorecard and fundamental factors. Extend per signal}
   sources.fred.base_url: {basis: external_fact, source: "FRED API documentation, https://fred.stlouisfed.org/docs/api/fred/series_observations.html", as_of: "2026-11-24"}
   sources.fred.api_key_env: {basis: safeguard, change_policy: The key stays in the environment and never enters the repository}
+  sources.fred.max_vintage_dates: {basis: external_fact, source: "FRED API error text for series/observations: maximum number of vintage dates allowed for this file type (2000), JSON", as_of: "2026-12-10"}
   sources.fred.release_time_local: {basis: safeguard, change_policy: "Aditi approves an earlier time. Release dates carry no time, so this stays after most US releases"}
   sources.fred.series: {basis: provisional, review: "Starting macro set. Add a series after checking its copyright on its FRED page"}
   sources.trials.base_url: {basis: external_fact, source: "ClinicalTrials.gov OpenAPI description, https://clinicaltrials.gov/api/oas/v2, version 2.0.5", as_of: "2026-11-24"}

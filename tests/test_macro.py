@@ -1,6 +1,8 @@
 """Macro vintages from the FRED API: what was known then, never a later revision."""
 from datetime import datetime, timezone
 
+import pytest
+
 from candleisgreen.core.config import load_config
 from candleisgreen.data.pit_store import PointInTimeStore
 from candleisgreen.global_research import FRED_API_FIXTURES, macro_view, refresh_macro
@@ -8,6 +10,7 @@ from candleisgreen.sources import macro
 
 UTC = timezone.utc
 NOW = datetime(2026, 11, 24, 12, tzinfo=UTC)
+CFG = load_config()
 
 
 def _fred(cfg):
@@ -73,3 +76,60 @@ def test_view_shows_latest_known_value_with_its_vintage(tmp_path):
     assert rows["UNRATE"]["period"] == "2026-10-01" and rows["UNRATE"]["value"] == 4.4
     assert rows["UNRATE"]["license"] == "fred_terms"
     assert rows["CPIAUCSL"]["status"] == "NOT AVAILABLE"
+
+
+class _VintageLimitedFred:
+    """FRED's real-time semantics for one daily series, with its limit on vintage dates per request.
+    History: a value for each day first published the next day, and every fifth day revised 3 days later."""
+
+    def __init__(self, limit):
+        from datetime import date as _d, timedelta as _td
+        self.limit, self.calls = limit, []
+        self.periods = []   # (date, value, realtime_start, realtime_end)
+        day = _d(2020, 1, 1)
+        for k in range(60):
+            d = day + _td(days=k)
+            first, value = d + _td(days=1), f"{1 + k / 100:.2f}"
+            if k % 5 == 0:
+                rev = d + _td(days=4)
+                self.periods += [(d, value, first, rev - _td(days=1)), (d, f"{2 + k / 100:.2f}", rev, None)]
+            else:
+                self.periods.append((d, value, first, None))
+        self.vintages = sorted({p[2] for p in self.periods})
+
+    def get(self, path, params):
+        from datetime import date as _d
+        from candleisgreen.sources import macro
+        self.calls.append((path, params.get("realtime_start"), params.get("realtime_end")))
+        lo, hi = _d.fromisoformat(params["realtime_start"]), _d.fromisoformat(params["realtime_end"])
+        if path == "series/vintagedates":
+            return {"vintage_dates": [v.isoformat() for v in self.vintages if lo <= v <= hi]}
+        inside = [v for v in self.vintages if lo <= v <= hi]
+        if len(inside) > self.limit:
+            raise macro.FredError(400, f"Bad Request. There are {len(inside)} vintage dates in the specified real-time period. "
+                                       f"This exceeds the maximum number of vintage dates allowed for this file type ({self.limit}).")
+        rows = []
+        for d, value, start, end in self.periods:
+            s, e = max(start, lo), min(end or _d(9999, 12, 31), hi)
+            if s <= e:
+                rows.append({"date": d.isoformat(), "value": value, "realtime_start": s.isoformat(), "realtime_end": e.isoformat()})
+        return {"observations": rows}
+
+
+def test_a_series_with_too_many_vintage_dates_is_read_in_windows_and_joined_again():
+    unlimited = macro.all_vintages(_VintageLimitedFred(10_000), "DGS10")
+    limited = _VintageLimitedFred(7)
+    windowed = macro.all_vintages(limited, "DGS10", max_vintages=7)
+    key = lambda r: (r["date"], r["realtime_start"])
+    assert sorted(windowed, key=key) == sorted(unlimited, key=key)
+    assert len(unlimited) == 72 and sum(1 for c in limited.calls if c[0] == "series/observations") > 9
+    assert macro.to_observations("DGS10", windowed, CFG.sources.fred, "fred_terms", NOW) == \
+        macro.to_observations("DGS10", unlimited, CFG.sources.fred, "fred_terms", NOW)
+
+
+def test_other_fred_errors_are_not_retried_in_windows():
+    class Refuses:
+        def get(self, path, params):
+            raise macro.FredError(400, "Bad Request. The value for variable api_key is not registered.")
+    with pytest.raises(macro.FredError, match="not registered"):
+        macro.all_vintages(Refuses(), "DGS10")

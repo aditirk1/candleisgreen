@@ -19,7 +19,7 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
@@ -85,16 +85,70 @@ class FixtureFredTransport:
         return {**data, "observations": data["observations"][offset:offset + limit]}
 
 
-def all_vintages(transport, series_id: str, page: int = 100000) -> list[dict]:
+MAX_VINTAGES = 2000  # default only. Jobs pass sources.fred.max_vintage_dates from the config
+
+
+def _rows(transport, series_id: str, start: str, end: str, page: int) -> list[dict]:
     out, offset = [], 0
     while True:
-        data = transport.get("series/observations", {"series_id": series_id, "realtime_start": ALL_START,
-                                                     "realtime_end": ALL_END, "limit": page, "offset": offset})
+        data = transport.get("series/observations", {"series_id": series_id, "realtime_start": start,
+                                                     "realtime_end": end, "limit": page, "offset": offset})
         rows = data.get("observations", [])
         out += rows
         if len(rows) < page:
             return out
         offset += page
+
+
+def vintage_dates(transport, series_id: str, page: int = 10000) -> list[str]:
+    out, offset = [], 0
+    while True:
+        data = transport.get("series/vintagedates", {"series_id": series_id, "realtime_start": ALL_START,
+                                                     "realtime_end": ALL_END, "limit": page, "offset": offset})
+        dates = data.get("vintage_dates", [])
+        out += dates
+        if len(dates) < page:
+            return sorted(out)
+        offset += page
+
+
+def _merge(rows: list[dict]) -> list[dict]:
+    """Rows from adjacent real-time windows that are one period cut at a window edge become one row again.
+    FRED starts a new row only when a value changes, so equal values in touching periods are one period."""
+    by_date: dict[str, list[dict]] = {}
+    for r in rows:
+        by_date.setdefault(r["date"], []).append(r)
+    out = []
+    for d in sorted(by_date):
+        merged: list[dict] = []
+        for r in sorted(by_date[d], key=lambda x: x["realtime_start"]):
+            prev = merged[-1] if merged else None
+            if prev and prev["value"] == r["value"] and prev["realtime_end"] != ALL_END and \
+                    date.fromisoformat(prev["realtime_end"]) + timedelta(days=1) == date.fromisoformat(r["realtime_start"]):
+                merged[-1] = {**prev, "realtime_end": r["realtime_end"]}
+            else:
+                merged.append(dict(r))
+        out += merged
+    return out
+
+
+def all_vintages(transport, series_id: str, page: int = 100000, max_vintages: int = MAX_VINTAGES) -> list[dict]:
+    """Every vintage of a series. A series with more vintage dates than FRED allows in one request (a daily
+    series such as DGS10 has thousands) is read in real-time windows of at most `max_vintages` dates each,
+    and the periods cut at a window edge are joined again."""
+    try:
+        return _rows(transport, series_id, ALL_START, ALL_END, page)
+    except FredError as exc:
+        if "vintage dates" not in str(exc):
+            raise
+    dates = vintage_dates(transport, series_id)
+    rows = []
+    for i in range(0, len(dates), max_vintages):
+        chunk = dates[i:i + max_vintages]
+        nxt = dates[i + max_vintages] if i + max_vintages < len(dates) else None
+        end = (date.fromisoformat(nxt) - timedelta(days=1)).isoformat() if nxt else ALL_END
+        rows += _rows(transport, series_id, chunk[0] if i else ALL_START, end, page)
+    return _merge(rows)
 
 
 def _number(text: str) -> Optional[float]:
@@ -132,6 +186,6 @@ def refresh(store, transport, cfg: FredSourceConfig, now: datetime) -> dict:
     """Store every vintage of each configured series. Safe to rerun: the store keeps one row per key."""
     counts = {}
     for s in cfg.series:
-        obs = to_observations(s.id, all_vintages(transport, s.id), cfg, s.license, now)
+        obs = to_observations(s.id, all_vintages(transport, s.id, max_vintages=cfg.max_vintage_dates), cfg, s.license, now)
         counts[s.id] = store.add(obs)
     return counts

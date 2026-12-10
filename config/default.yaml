@@ -276,6 +276,8 @@ sources:
     api_key_env: FRED_API_KEY
     # ALFRED gives release dates, not times. A value counts as known from this time on its release date.
     release_time_local: "17:00"
+    # FRED answers at most this many vintage dates per JSON request. Longer histories are read in windows.
+    max_vintage_dates: 2000
     # Series are produced by US agencies, fetched under FRED's terms. Trading use stays unverified.
     series:
       - {id: CPIAUCSL, license: fred_terms}

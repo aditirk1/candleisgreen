@@ -312,6 +312,7 @@ class FredSourceConfig(_Section):
     base_url: str
     api_key_env: str
     release_time_local: str
+    max_vintage_dates: int = Field(gt=0)
     series: tuple[FredSeriesConfig, ...]
 
 
