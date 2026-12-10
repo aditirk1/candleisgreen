@@ -187,3 +187,16 @@ def test_regimes_report_no_distinct_states_on_a_steady_random_walk(tmp_path):
     assert out["status"] == "NOT AVAILABLE" and out["symbol"] == "BIGX" and "distinct states" in out["reason"]
     assert short["status"] == "NOT AVAILABLE" and "needs" in short["reason"]
     assert missing["status"] == "NOT AVAILABLE"
+
+
+def test_home_says_decisions_are_off_when_the_scheduler_collects_data_only(tmp_path):
+    from candleisgreen import scheduler
+    env = build_env(tmp_path, "manual_simulation")
+    env.store.close()
+    with risk_service(tmp_path / "risk") as (risk, _):
+        api = TestClient(create_app(tmp_path, risk.base_url, env.cfg, clock=lambda: EXEC_NOW))
+        assert api.get("/api/home").json()["decisions_off"] is False  # no scheduler has started
+        scheduler.started(tmp_path, env.cfg, True, EXEC_NOW)
+        assert api.get("/api/home").json()["decisions_off"] is True
+        scheduler.started(tmp_path, env.cfg, False, EXEC_NOW)
+        assert api.get("/api/home").json()["decisions_off"] is False

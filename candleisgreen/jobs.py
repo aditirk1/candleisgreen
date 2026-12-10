@@ -72,9 +72,17 @@ def feed_status(workdir: Path, now: datetime, cfg: AppConfig, last_recorded: Opt
     ok = last_recorded is not None and last_recorded >= expected
     reason = (f"Recorded through {last_recorded}" if ok else
               f"Latest recorded session {last_recorded or 'none'}, the free data allows {expected}")
+    status = "OK" if ok else "STALE"
     if not ok and beat.get("status") == "failed":
         reason += f". Last run failed: {beat.get('error', 'no detail')}"
-    return {"status": "OK" if ok else "STALE", "expected_session": expected.isoformat(),
+    if not ok and beat.get("status") == "running":
+        age = ensure_utc(now) - datetime.fromisoformat(beat["finished_at"])
+        if age <= timedelta(minutes=cfg.sources.recorder.running_max_minutes):
+            status = "UPDATING"
+            reason += f". Collecting the missing sessions now, started {int(age.total_seconds() // 60)} minutes ago"
+        else:
+            reason += ". A collection started but did not finish. The scheduler was probably stopped or the computer slept"
+    return {"status": status, "expected_session": expected.isoformat(),
             "last_recorded": last_recorded.isoformat() if last_recorded else None, "reason": reason,
             "last_run": beat.get("finished_at"), "job": beat.get("job")}
 
@@ -170,6 +178,9 @@ def run(job: str, workdir: Path, fake: bool, now: Optional[datetime] = None, cfg
             write_heartbeat(workdir / "heartbeats" / "corrections", job, "ok", now, {"corrected": corrected})
             return {"ran": True, "corrected": corrected}
         data = _data(cfg, fake, now)
+        if job in ("record", "catch-up", "fallback"):
+            # Shown as UPDATING while it runs, so a catch-up is never mistaken for a missed run.
+            write_heartbeat(workdir, job, "running", now, {"started_at": now.isoformat(), "previous": read_heartbeat(workdir)})
         if job == "repair":
             repaired = _repair(workdir, data, now, cfg)
             write_heartbeat(workdir / "heartbeats" / "repair", job, "ok", now, {"repaired": repaired})

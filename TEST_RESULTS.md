@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-12-10, **575 passed, 14 skipped, 0 failed** on Python 3.13. The 14 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-12-10, **580 passed, 14 skipped, 0 failed** on Python 3.13. The 14 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 
@@ -14,6 +14,11 @@ uses invented values in a source's documented format and is not evidence the liv
 
 `.venv/bin/python -m pytest`: **412 passed, 8 skipped, 0 failed**.
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
+
+### Stale feed fixes, 2026-12-10
+
+Full suite **580 passed, 14 skipped, 0 failed**. Evidence line: live API calls 0 passed and 14 skipped, real recorded responses 8, documented shape with invented values 25, offline logic 547.
+New in `tests/test_data_refresh.py`: prices run first, each job is reported as it starts and ends, the feed shows UPDATING during a catch-up and STALE once it stopped, a catch-up marks itself running before it fetches, and the news job stores feed items, sends a generic name to non-SEC feeds, skips SEC feeds without the SEC contact and keeps going when one feed fails. `tests/test_api.py::test_home_says_decisions_are_off_when_the_scheduler_collects_data_only`. Reproduced offline: data through 2026-12-04, startup refresh at 22:15 New York on 2026-12-09, sessions 12-07 to 12-09 recorded and the feed OK. Playwright: 128 browser checks passed.
 
 ### Market state (hidden Markov model), 2026-12-10
 

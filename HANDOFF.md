@@ -19,6 +19,20 @@ Each asset class now records eight levels in `config/capabilities.yaml` (entries
 
 Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA (need your credentials), CME (site did not answer), Kraken (license unconfirmed).
 
+### Stale feed after make live, 2026-12-10
+
+Aditi started `make live` after five days off and saw "Feed STALE" and "Price data job missed its schedule". The catch-up logic itself works (reproduced offline: data through 2026-12-04, three missing sessions, all recorded and the feed OK). What went wrong was around it (D-179, D-180):
+
+| Problem | Fix |
+| --- | --- |
+| The startup refresh ran FX, macro and global factors before prices | Prices run first |
+| The scheduler log printed nothing until every data job had finished | Each job is logged as it starts and ends, with its time |
+| The website said "missed its schedule" while the catch-up was running | The feed shows UPDATING with the minutes since it started. STALE says whether make live may not be running, or that a collection stopped part way |
+| No job read the news feeds on live data, so Market developments was always empty | New `news` data job at 17:00 UTC and after the US recording |
+| Home said "The next decision runs after the close" under make live, which never runs decisions | Home says decisions run only with make trade when the scheduler collects data only |
+
+The server secrets template in `deploy/install.sh` now lists the OANDA keys.
+
 ### Market state, 2026-12-10
 
 Research only (D-176 to D-178). No signal, limit, weight or order reads it.

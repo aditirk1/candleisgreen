@@ -3,7 +3,7 @@
 Uses the offline synthetic market and fixtures. No live source is called.
 """
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -18,7 +18,8 @@ def test_refresh_runs_only_data_jobs_and_records_each_result(tmp_path):
     now = datetime(2026, 11, 20, 22, 0, tzinfo=UTC)
     out = scheduler.refresh(tmp_path, CFG, fake=True, now=now)
     assert [r["job"] for r in out] == list(scheduler.DATA_JOBS)
-    assert set(scheduler.DATA_JOBS) == {"fx", "macro", "global_factors", "record", "trials", "ownership", "sec_fundamentals", "factors", "treasury"}
+    assert set(scheduler.DATA_JOBS) == {"fx", "macro", "global_factors", "record", "news", "trials", "ownership", "sec_fundamentals", "factors", "treasury"}
+    assert out[0]["job"] == "record"  # prices first, so a catch-up never waits behind slower sources
     for r in out:
         beat = jobs.read_heartbeat(tmp_path / "heartbeats" / r["job"])
         assert beat and beat["status"] in ("ok", "not_available", "failed"), r
@@ -77,7 +78,7 @@ def test_the_live_scheduler_never_schedules_an_order_job():
     assert set(scheduler.ORDER_SLOTS) <= {s[0] for s in scheduler.scheduled_slots(CFG, data_only=False)}
     for slot in data_only:
         assert {name for name, _ in scheduler.JOBS[slot]} <= {"fx", "macro", "global_factors", "record", "review", "clusters", "trials",
-                                                              "ownership", "sec_fundamentals", "factors", "treasury"}
+                                                              "ownership", "sec_fundamentals", "factors", "treasury", "news"}
 
 
 def test_make_live_starts_the_data_only_scheduler_on_var_live():
@@ -104,3 +105,66 @@ def test_job_results_are_described_honestly():
     assert scheduler.describe({"ok": True, "detail": {"status": "NOT AVAILABLE", "reason": "set FRED_API_KEY"}}) == "not available: set FRED_API_KEY"
     assert scheduler.describe({"ok": False, "error": "HTTPError: 414"}) == "failed: HTTPError: 414"
     assert scheduler.describe({"ok": True, "detail": {"series": 4}}) == "ok"
+
+
+def test_refresh_reports_each_job_as_it_starts_and_ends(tmp_path):
+    lines = []
+    scheduler.refresh(tmp_path, CFG, names=["record", "fx"], fake=True, now=datetime(2026, 11, 20, 22, 0, tzinfo=UTC),
+                      progress=lines.append)
+    assert [l.split()[0] for l in lines] == ["record", "record", "fx", "fx"]
+    assert "running" in lines[0] and lines[1].split()[1] == "ok" and lines[1].endswith("s)")
+
+
+def test_feed_shows_updating_while_a_catch_up_runs_and_stale_once_it_stopped(tmp_path):
+
+    now = datetime(2026, 12, 10, 3, 15, tzinfo=UTC)
+    jobs.write_heartbeat(tmp_path, "catch-up", "running", now - timedelta(minutes=4), {"started_at": "x"})
+    f = jobs.feed_status(tmp_path, now, CFG, date(2026, 12, 4))
+    assert f["status"] == "UPDATING" and "started 4 minutes ago" in f["reason"]
+    jobs.write_heartbeat(tmp_path, "catch-up", "running", now - timedelta(minutes=CFG.sources.recorder.running_max_minutes + 1), {})
+    f = jobs.feed_status(tmp_path, now, CFG, date(2026, 12, 4))
+    assert f["status"] == "STALE" and "did not finish" in f["reason"]
+    assert jobs.feed_status(tmp_path, now, CFG, date(2026, 12, 9))["status"] == "OK"
+
+
+def test_catch_up_marks_itself_running_before_it_fetches(tmp_path, monkeypatch):
+    seen = []
+    real = jobs._record_days
+
+    def spy(workdir, data, days, now, cfg):
+        seen.append(jobs.read_heartbeat(workdir)["status"])
+        return real(workdir, data, days, now, cfg)
+
+    monkeypatch.setattr(jobs, "_record_days", spy)
+    jobs.run("catch-up", tmp_path, fake=True, now=datetime(2026, 11, 20, 22, 0, tzinfo=UTC))
+    assert seen == ["running"] and jobs.read_heartbeat(tmp_path)["status"] == "ok"
+
+
+def test_news_job_stores_feed_items_and_needs_the_sec_contact_for_sec_feeds(tmp_path, monkeypatch):
+    from pathlib import Path
+    from candleisgreen.sources import rss
+    fixtures = Path(__file__).parent / "fixtures" / "rss"
+    files = {"sec_press": "sec_press.xml", "sec_litigation": "sec_lit.xml", "fed_press": "fed_press.xml"}
+    agents = {}
+
+    def fetcher(feed, agent):
+        agents[feed.name] = agent
+        if feed.name == "sec_litigation":
+            raise OSError("timed out")
+        return (fixtures / files[feed.name]).read_bytes()
+
+    now = datetime(2026, 12, 10, 3, 0, tzinfo=UTC)
+    monkeypatch.delenv(CFG.sources.sec.user_agent_env, raising=False)
+    out = rss.refresh(tmp_path, now, CFG, fetcher=fetcher)
+    assert set(agents) == {"fed_press"} and agents["fed_press"] == rss.GENERIC_AGENT  # no personal detail sent
+    assert out["added"]["fed_press"] > 0 and "sec_press" in out["skipped"]
+    monkeypatch.setenv(CFG.sources.sec.user_agent_env, "Research test@example.com")
+    out = rss.refresh(tmp_path, now, CFG, fetcher=fetcher)
+    assert agents["sec_press"] == "Research test@example.com" and out["added"]["sec_press"] > 0
+    assert "OSError" in out["failed"]["sec_litigation"] and out["added"]["fed_press"] == 0  # already stored
+    store = rss.NewsStore(tmp_path / "news.sqlite")
+    try:
+        assert store.as_of(now + timedelta(seconds=1))
+    finally:
+        store.close()
+    assert rss.refresh(tmp_path, now, CFG, fake=True)["status"] == "NOT AVAILABLE"

@@ -179,6 +179,7 @@ parameters:
   sources.recorder.run_time_local: {basis: provisional, review: After the close plus the SIP delay and before the 16:30 decision}
   sources.recorder.close_time_local: {basis: external_fact, source: "Regular US equity session close. Early closes end sooner, so this is conservative for first_usable_at", as_of: "2026-11-24"}
   sources.recorder.heartbeat_max_age_hours: {basis: provisional, review: Age after which the local fallback runs the job}
+  sources.recorder.running_max_minutes: {basis: provisional, review: "How long a price collection may show as in progress. A catch-up of several sessions takes minutes, so three hours means it stopped"}
 
   models.ts_momentum.lookback_days: {basis: provisional, review: "Twelve months, the usual time-series momentum lookback (Moskowitz, Ooi and Pedersen 2012). The exact value is a starting point"}
   models.ts_momentum.skip_days: {basis: provisional, review: Skips the most recent month to avoid short-term reversal}

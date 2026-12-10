@@ -144,6 +144,12 @@ def _treasury(now, workdir, cfg, fake):
     return treasury.refresh(workdir, now, cfg, fake)
 
 
+def _news(now, workdir, cfg, fake):
+    from .sources import rss
+
+    return rss.refresh(workdir, now, cfg, fake)
+
+
 def _decide(now, workdir, cfg, fake):
     from . import operations
 
@@ -185,8 +191,8 @@ JOBS: dict[str, list[tuple[str, Job]]] = {
     "us_expiry": [("expire", _expire)],
     "us_decision": [("decide", _decide)],
     "asia_pacific": [("global_factors", _global_factors)],
-    "europe": [("fx", _fx), ("macro", _macro)],
-    "us": [("record", _record)],
+    "europe": [("fx", _fx), ("macro", _macro), ("news", _news)],
+    "us": [("record", _record), ("news", _news)],
     "overnight_review": [("review", _review), ("clusters", _clusters), ("trials", _trials), ("ownership", _ownership),
                          ("sec_fundamentals", _sec_fundamentals), ("factors", _factors),
                          ("treasury", _treasury)],
@@ -260,23 +266,30 @@ def run_slot_jobs(jobs_: list, slot: str, now: datetime, workdir: Path, cfg: App
 
 
 # Jobs that only read sources and write data. None of them decides, sends or cancels an order.
-DATA_JOBS: dict[str, Job] = {"fx": _fx, "macro": _macro, "global_factors": _global_factors, "record": _record,
+# Prices come first, so a catch-up at start never waits behind the slower research sources.
+DATA_JOBS: dict[str, Job] = {"record": _record, "news": _news, "fx": _fx, "macro": _macro, "global_factors": _global_factors,
                              "trials": _trials, "ownership": _ownership, "sec_fundamentals": _sec_fundamentals,
                              "factors": _factors, "treasury": _treasury}
 
 
 def refresh(workdir: Path, cfg: Optional[AppConfig] = None, names: Optional[list[str]] = None, fake: bool = False,
-            now: Optional[datetime] = None) -> list[dict]:
-    """Run data jobs now instead of waiting for their slot. Each failure is recorded and the rest still run."""
+            now: Optional[datetime] = None, progress: Optional[Callable[[str], None]] = None) -> list[dict]:
+    """Run data jobs now instead of waiting for their slot. Each failure is recorded and the rest still run.
+    `progress` receives a line as each job starts and ends, so a long catch-up shows in the log as it runs."""
     cfg = cfg or load_config()
-    now = now or datetime.now(UTC)
     names = names or list(DATA_JOBS)
     unknown = [n for n in names if n not in DATA_JOBS]
     if unknown:
         raise ValueError(f"not a data job: {', '.join(unknown)}. Choose from {', '.join(DATA_JOBS)}")
     out = []
     for n in names:
-        res = run_slot_jobs([(n, DATA_JOBS[n])], "refresh", now, workdir, cfg, fake)
+        if progress:
+            progress(f"{n:<16} running")
+        started_at = datetime.now(UTC)
+        res = run_slot_jobs([(n, DATA_JOBS[n])], "refresh", now or started_at, workdir, cfg, fake)
+        if progress:
+            for r in res:
+                progress(f"{n:<16} {describe(r)} ({(datetime.now(UTC) - started_at).total_seconds():.0f} s)")
         out += res
     return out
 
@@ -332,8 +345,8 @@ def serve(workdir: Path, fake: bool, data_only: bool = False, refresh_now: bool 
     cfg = load_config()
     started(workdir, cfg, data_only, datetime.now(UTC))
     if refresh_now:
-        for r in refresh(workdir, cfg, fake=fake):
-            print(f"{r['job']:<15} {describe(r)}", flush=True)
+        print("Collecting data now, prices first. Each job is listed as it starts and ends.", flush=True)
+        refresh(workdir, cfg, fake=fake, progress=lambda line: print(line, flush=True))
     sched = BlockingScheduler(timezone="UTC")
     for slot, h, m, tz, grace in scheduled_slots(cfg, data_only):
         sched.add_job(lambda s=slot: run_slot(s, datetime.now(UTC), workdir, cfg, fake), "cron", hour=h, minute=m,

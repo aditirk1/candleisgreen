@@ -15,6 +15,7 @@ type Home = {
   account: { value: number; cash: number; starting_value: number; change_since_last_decision: number; change_since_start: number; change_since_start_pct: number; invested_pct: number; short_pct: number };
   performance: { time: string; value: number }[];
   needs_attention: { severity: string; text: string; screen: string }[];
+  decisions_off?: boolean;
   system_health: { part: string; status: string; detail: string }[];
   positions: Position[];
 };
@@ -65,7 +66,7 @@ export function HomeScreen({ tick, onGo }: { tick: number; onGo: (screen: string
 
       <section className="panel"><h2>Performance</h2>
         {h.performance.length < MIN_POINTS
-          ? <p className="muted">Not enough history yet. {h.performance.length} decision runs recorded. The chart starts at {MIN_POINTS}.</p>
+          ? <p className="muted">Not enough history yet. {h.performance.length} decision runs recorded. The chart starts at {MIN_POINTS}.{h.decisions_off ? " Decisions run only with make trade. make live collects data only." : ""}</p>
           : <PriceChart label="Account value" candles={false} height={240} bars={h.performance.map((p) => ({ date: p.time, close: p.value }))} defaultRange="All" />}
         <RecordStats tick={tick} />
       </section>
@@ -88,7 +89,7 @@ export function HomeScreen({ tick, onGo }: { tick: number; onGo: (screen: string
       </div>
 
       <section className="panel"><h2>Top research opportunities{opps?.session_date ? `, ${opps.session_date}` : ""}</h2>
-        {top.length === 0 ? <p className="muted">No proposals yet. The next decision runs after the close.</p> : (
+        {top.length === 0 ? <p className="muted">{h.decisions_off ? "No proposals. make live collects data only, so no decision runs. Start make trade to get daily proposals." : "No proposals yet. The next decision runs after the close."}</p> : (
           <table><thead><tr><th>Ticker</th><th>Proposal</th><th className="num">Signal strength</th><th>Status</th></tr></thead>
             <tbody>{top.map((r) => (
               <tr key={r.proposal_id}><td><Ticker symbol={r.symbol} /></td><td>{sideLabel(r.side)} {r.quantity}</td>

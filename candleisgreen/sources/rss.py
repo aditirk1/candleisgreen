@@ -191,3 +191,38 @@ def fetch(feed: FeedConfig, user_agent: str, timeout: float = 30) -> bytes:
 
 def ingest(feed: FeedConfig, xml_bytes: bytes, store: NewsStore, seen_at: datetime, cfg: AppConfig) -> int:
     return store.add(feed, parse_feed(xml_bytes, feed, seen_at, cfg.news.max_summary_chars), seen_at, cfg)
+
+
+GENERIC_AGENT = "CandleIsGreen research"
+
+
+def refresh(workdir: Path, now: datetime, cfg: AppConfig, fake: bool = False, fetcher=None) -> dict:
+    """The scheduled news job: read each configured feed and store new items in news.sqlite.
+    SEC feeds need the SEC contact (SEC_USER_AGENT), so they are skipped without it. Other feeds get a
+    generic name with no personal detail. One failed feed is reported and the others still run."""
+    import os
+
+    if fake:
+        return {"ran": False, "status": "NOT AVAILABLE", "reason": "the synthetic market reads the recorded feeds in the demo"}
+    fetcher = fetcher or fetch
+    sec_agent = os.environ.get(cfg.sources.sec.user_agent_env)
+    store = NewsStore(Path(workdir) / "news.sqlite")
+    added, skipped, failed = {}, {}, {}
+    try:
+        for feed in cfg.news.feeds:
+            agent = GENERIC_AGENT
+            if "sec.gov" in feed.url:
+                if not sec_agent:
+                    skipped[feed.name] = f"set {cfg.sources.sec.user_agent_env}, as SEC requires"
+                    continue
+                agent = sec_agent
+            try:
+                added[feed.name] = ingest(feed, fetcher(feed, agent), store, now, cfg)
+            except Exception as exc:  # noqa: BLE001 - one feed must not stop the others
+                failed[feed.name] = f"{type(exc).__name__}: {exc}"
+    finally:
+        store.close()
+    out = {"ran": True, "added": added, "skipped": skipped, "failed": failed}
+    if not added:
+        out.update(status="NOT AVAILABLE", reason=". ".join(f"{k}: {v}" for k, v in {**skipped, **failed}.items()) or "no feeds")
+    return out

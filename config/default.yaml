@@ -231,6 +231,9 @@ sources:
     run_time_local: "16:20"
     close_time_local: "16:00"
     heartbeat_max_age_hours: 26
+    # A price collection that started less than this long ago shows as UPDATING. An older one is
+    # treated as stopped (the process was closed or the computer slept), and the feed shows STALE.
+    running_max_minutes: 180
     # Missing daily bars. A missing symbol is explained when its exchange is outside the consolidated
     # feed, it was not tradable, it is a new listing, or it had no bar in this many earlier sessions.
     coverage_lookback_sessions: 10

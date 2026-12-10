@@ -273,8 +273,10 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             attention.append({"severity": "critical", "text": "Kill switch is on. No new orders can be sent", "screen": "execution"})
         if rs.get("status") != "OK":
             attention.append({"severity": "critical", "text": f"Risk service {rs.get('status')}. Every order is blocked", "screen": "settings"})
-        if st["feed"]["status"] != "OK":
-            attention.append({"severity": "critical", "text": "Price data job missed its schedule. Decisions use old prices", "screen": "global"})
+        if st["feed"]["status"] == "UPDATING":
+            attention.append({"severity": "info", "text": "Collecting the missing price sessions now. Prices are current when it finishes", "screen": "global"})
+        elif st["feed"]["status"] != "OK":
+            attention.append({"severity": "critical", "text": "Price data is behind the latest session. Is make live running? Decisions would use old prices", "screen": "global"})
         if journal.last_reconciliation() is False:
             attention.append({"severity": "critical", "text": "Broker and journal positions do not match. Trading is paused", "screen": "execution"})
         from ..intraday import INTRADAY_MODELS
@@ -327,6 +329,8 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             "performance": [{"time": t, "value": v} for t, v in hist],
             "needs_attention": attention, "system_health": health,
             "positions": acct["positions"],
+            # True when the running scheduler collects data only (make live), so no decision will run.
+            "decisions_off": st["scheduler"].get("data_only") is True,
         }
 
     def continuous_view() -> dict:
