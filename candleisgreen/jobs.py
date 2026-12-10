@@ -87,6 +87,24 @@ def feed_status(workdir: Path, now: datetime, cfg: AppConfig, last_recorded: Opt
             "last_run": beat.get("finished_at"), "job": beat.get("job")}
 
 
+def prices_behind(workdir: Path, now: datetime, cfg: AppConfig) -> bool:
+    """True when the latest session the free data allows is not recorded yet. A busy database counts as
+    not behind, so the check never waits on a job that is writing."""
+    if not (Path(workdir) / "pit.duckdb").exists():
+        return True
+    from .data.instruments import InstrumentMaster
+    from .data.pit_store import PointInTimeStore
+    try:
+        store = PointInTimeStore(Path(workdir) / "pit.duckdb", read_only=True, lock_wait_seconds=cfg.sources.recorder.website_db_wait_seconds)
+    except Exception:  # noqa: BLE001
+        return False
+    try:
+        recorded = InstrumentMaster.reader(store.connection).recorded_dates()
+    finally:
+        store.close()
+    return not recorded or max(recorded) < last_collectable_session(now, cfg)
+
+
 def last_collectable_session(now: datetime, cfg: AppConfig) -> date:
     """Most recent trading session whose close plus the free-plan delay has passed. Weekends and
     market holidays are skipped, so Saturday, Sunday and Monday before the close all give Friday."""

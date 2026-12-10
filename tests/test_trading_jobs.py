@@ -81,7 +81,7 @@ def test_the_decision_records_a_missing_session_first(tmp_path):
 
 
 def test_one_mode_from_the_settings_file():
-    assert CFG.execution.mode == "manual_simulation"                                   # every order needs approval
+    assert CFG.execution.mode == "auto_simulation"         # Aditi's choice (D-186): simulator only, through the risk service
     entry = (ROOT / "candleisgreen" / "api" / "__main__.py").read_text()
     assert "--mode" not in entry
     for f in ("Makefile", "scripts/live.sh", "scripts/ci_playwright.sh", "deploy/systemd/candleisgreen-api.service"):
@@ -97,10 +97,10 @@ def test_the_website_shows_when_the_scheduler_runs_another_mode(tmp_path):
     scheduler.started(tmp_path, CFG, data_only=True, now=now)
     s = api.get("/api/status").json()["scheduler"]
     assert s["matches"] and s["status"] == "OK" and s["data_only"]
-    other = CFG.model_copy(update={"execution": CFG.execution.model_copy(update={"mode": "auto_simulation"})})
+    other = CFG.model_copy(update={"execution": CFG.execution.model_copy(update={"mode": "manual_simulation"})})
     scheduler.started(tmp_path, other, data_only=False, now=now)
     s = api.get("/api/status").json()["scheduler"]
-    assert not s["matches"] and s["status"] == "MODE MISMATCH" and "auto_simulation" in s["detail"]
+    assert not s["matches"] and s["status"] == "MODE MISMATCH" and "manual_simulation" in s["detail"]
 
 
 def test_order_job_heartbeats_carry_the_mode(tmp_path):

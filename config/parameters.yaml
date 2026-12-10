@@ -151,7 +151,7 @@ parameters:
   intraday.crypto_trend.check_every_minutes: {basis: provisional, review: "The signal is weekly, so hourly checks are enough"}
   intraday.crypto_trend.target_weight: {basis: provisional, review: "Must stay under the crypto position limit"}
   intraday.crypto_trend.rebalance_band: {basis: provisional, review: "Stops small rebalances that only pay fees"}
-  execution.mode: {basis: safeguard, change_policy: "Aditi approves. Restart the website and scheduler after a change", review: "The one mode setting. The website, scheduler and jobs all read it. Starts in manual simulation, so every order needs approval. Broker paper modes need the read-only account check first"}
+  execution.mode: {basis: safeguard, change_policy: "Aditi approves. Restart the website and scheduler after a change", review: "The one mode setting. The website, scheduler and jobs all read it. Auto simulation since 2026-12-10 (D-186): simulator orders run without approval, inside the risk limits. Broker paper modes need the read-only account check first"}
   execution.live_trading_enabled: {basis: safeguard, change_policy: Must stay false. The loader rejects any other value}
   execution.simulator_starting_equity_usd: {basis: provisional, review: Paper account size}
   execution.order_type: {basis: safeguard, change_policy: "Aditi approves. Limit orders only (Q4)"}
@@ -181,6 +181,7 @@ parameters:
   sources.recorder.heartbeat_max_age_hours: {basis: provisional, review: Age after which the local fallback runs the job}
   sources.recorder.running_max_minutes: {basis: provisional, review: "How long a price collection may show as in progress. A catch-up of several sessions takes minutes, so three hours means it stopped"}
   sources.recorder.website_db_wait_seconds: {basis: provisional, review: "Jobs hold the database only for short writes, so a two second wait lets most website reads through"}
+  sources.recorder.catch_up_check_minutes: {basis: provisional, review: "How soon missing price sessions are collected after a missed slot. The check reads one small table"}
 
   models.ts_momentum.lookback_days: {basis: provisional, review: "Twelve months, the usual time-series momentum lookback (Moskowitz, Ooi and Pedersen 2012). The exact value is a starting point"}
   models.ts_momentum.skip_days: {basis: provisional, review: Skips the most recent month to avoid short-term reversal}

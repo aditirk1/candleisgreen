@@ -24,10 +24,23 @@ UTC = timezone.utc
 Job = Callable[[datetime, Path, AppConfig, bool], dict]
 
 
+_PRICE_LOCK = __import__("threading").Lock()  # one price collection at a time within the scheduler
+
+
 def _record(now, workdir, cfg, fake):
     from . import jobs
 
-    return jobs.run("catch-up", workdir, fake, now, cfg)
+    with _PRICE_LOCK:
+        return jobs.run("catch-up", workdir, fake, now, cfg)
+
+
+def _price_check(now, workdir, cfg, fake):
+    """Collect the missing sessions only when prices are behind. Otherwise does nothing."""
+    from . import jobs
+
+    if not jobs.prices_behind(workdir, now, cfg):
+        return {"ran": False, "reason": "prices are current"}
+    return _record(now, workdir, cfg, fake)
 
 
 def _fx(now, workdir, cfg, fake):
@@ -345,15 +358,19 @@ def started(workdir: Path, cfg: AppConfig, data_only: bool, now: datetime) -> No
                     {"mode": cfg.execution.mode, "data_only": data_only, "config_hash": cfg.config_hash})
 
 
-def serve(workdir: Path, fake: bool, data_only: bool = False, refresh_now: bool = False) -> None:  # pragma: no cover - long-running process
-    from apscheduler.schedulers.blocking import BlockingScheduler
-
-    cfg = load_config()
-    started(workdir, cfg, data_only, datetime.now(UTC))
+def add_jobs(sched, workdir: Path, cfg: AppConfig, fake: bool, data_only: bool, refresh_now: bool) -> None:
+    """Every scheduled job. The start-up collection is a job too, so the clock runs from the first second and
+    a slot that falls during a long start-up still fires."""
+    now = datetime.now(UTC)
     if refresh_now:
-        print("Collecting data now, prices first. Each job is listed as it starts and ends.", flush=True)
-        refresh(workdir, cfg, fake=fake, progress=lambda line: print(line, flush=True))
-    sched = BlockingScheduler(timezone="UTC")
+        def startup():
+            print("Collecting data now, prices first. Each job is listed as it starts and ends.", flush=True)
+            refresh(workdir, cfg, fake=fake, progress=lambda line: print(line, flush=True))
+        sched.add_job(startup, "date", run_date=now, id="startup_refresh", misfire_grace_time=None)
+    # Missing price sessions are collected within catch_up_check_minutes, whatever slot was missed.
+    sched.add_job(lambda: run_slot_jobs([("price_check", _price_check)], "price_check", datetime.now(UTC), workdir, cfg, fake),
+                  "interval", minutes=cfg.sources.recorder.catch_up_check_minutes, id="price_check", coalesce=True,
+                  max_instances=1, misfire_grace_time=int(cfg.sources.recorder.catch_up_check_minutes * 60))
     for slot, h, m, tz, grace in scheduled_slots(cfg, data_only):
         sched.add_job(lambda s=slot: run_slot(s, datetime.now(UTC), workdir, cfg, fake), "cron", hour=h, minute=m,
                       timezone=tz or "UTC", id=slot, coalesce=True, misfire_grace_time=grace)
@@ -364,9 +381,18 @@ def serve(workdir: Path, fake: bool, data_only: bool = False, refresh_now: bool 
     for name, seconds in continuous_jobs(cfg, data_only):
         sched.add_job(lambda: run_slot_jobs([("intraday", _intraday)], "continuous", datetime.now(UTC), workdir, cfg, fake),
                       "interval", seconds=seconds, id=name, coalesce=True, max_instances=1, misfire_grace_time=seconds)
+
+
+def serve(workdir: Path, fake: bool, data_only: bool = False, refresh_now: bool = False) -> None:  # pragma: no cover - long-running process
+    from apscheduler.schedulers.blocking import BlockingScheduler
+
+    cfg = load_config()
+    started(workdir, cfg, data_only, datetime.now(UTC))
+    sched = BlockingScheduler(timezone="UTC")
+    add_jobs(sched, workdir, cfg, fake, data_only, refresh_now)
     print(f"Scheduler running for {workdir}{', data jobs only' if data_only else ''}. Slots: "
           + ", ".join(f"{s} {h:02d}:{m:02d} {tz or 'UTC'}" for s, h, m, tz, _ in scheduled_slots(cfg, data_only))
-          + f". News every {cfg.news.poll_minutes:g} minutes"
+          + f". News every {cfg.news.poll_minutes:g} minutes. Price check every {cfg.sources.recorder.catch_up_check_minutes:g} minutes"
           + "".join(f". Continuous trading every {sec} seconds" for _, sec in continuous_jobs(cfg, data_only)), flush=True)
     sched.start()
 

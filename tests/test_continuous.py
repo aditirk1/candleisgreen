@@ -54,11 +54,12 @@ def test_momentum_enters_in_its_window_and_exits_before_the_close():
 def test_crypto_trend_holds_its_target_only_while_the_week_is_up():
     c = CFG.intraday.crypto_trend
     now = datetime(2026, 11, 28, 2, 30, tzinfo=UTC)
+    target = c.target_weight * 100_000 / 60_000                                                       # coins at the target
     buy = crypto_rebalance("BTC/USD", now, c, 60_000.0, 55_000.0, 0.0, 100_000.0)
-    assert buy.side == "buy" and buy.quantity == pytest.approx(0.015 * 100_000 / 60_000)
-    assert crypto_rebalance("BTC/USD", now, c, 60_000.0, 55_000.0, 0.024, 100_000.0) is None          # inside the band
-    sell = crypto_rebalance("BTC/USD", now, c, 60_000.0, 65_000.0, 0.025, 100_000.0)
-    assert sell.side == "sell" and sell.quantity == 0.025                                            # all of it, never short
+    assert buy.side == "buy" and buy.quantity == pytest.approx(target)
+    assert crypto_rebalance("BTC/USD", now, c, 60_000.0, 55_000.0, target * 0.96, 100_000.0) is None  # inside the band
+    sell = crypto_rebalance("BTC/USD", now, c, 60_000.0, 65_000.0, target, 100_000.0)
+    assert sell.side == "sell" and sell.quantity == target                                          # all of it, never short
     assert crypto_rebalance("BTC/USD", now, c, 60_000.0, 65_000.0, 0.0, 100_000.0) is None
     assert isinstance(crypto_rebalance("BTC/USD", now, c, None, 55_000.0, 0.0, 100_000.0), Skip)
 
@@ -188,7 +189,7 @@ def test_crypto_trades_around_the_clock_in_the_practice_account(tmp_path):
     assert [(p["symbol"], p["side"]) for p in out["proposed"]] == [("BTC/USD", "buy")]          # ETH's week is down, no position
     assert list(out["executed"][CRYPTO_TREND].values()) == ["filled"]
     cash, holdings = practice.state()
-    assert holdings["BTC/USD"] * 60_000 == pytest.approx(1_500, rel=0.01)
+    assert holdings["BTC/USD"] * 60_000 == pytest.approx(cfg.intraday.crypto_trend.target_weight * 100_000, rel=0.01)
     later = sunday + timedelta(minutes=30)
     assert engine.tick(later, tmp_path, cfg, fake=False, deps=engine.Deps(crypto=CryptoStub(later, up.mids, up.past), practice=practice))["proposed"] == []
     turn = sunday + timedelta(hours=1)
@@ -202,7 +203,8 @@ def test_crypto_trades_around_the_clock_in_the_practice_account(tmp_path):
 @pytest.mark.documented_shape
 def test_crypto_in_manual_mode_waits_for_approval(tmp_path):
     from candleisgreen.markets.crypto_ledger import CryptoPractice
-    cfg = CFG.model_copy(update={"intraday": CFG.intraday.model_copy(update={"momentum": CFG.intraday.momentum.model_copy(update={"enabled": False})})})
+    cfg = CFG.model_copy(update={"intraday": CFG.intraday.model_copy(update={"momentum": CFG.intraday.momentum.model_copy(update={"enabled": False})}),
+                                 "execution": CFG.execution.model_copy(update={"mode": "manual_simulation"})})
     practice = CryptoPractice(tmp_path / "crypto_practice.sqlite", cfg.assets.crypto, 100_000)
     now = datetime(2026, 11, 22, 3, 0, tzinfo=UTC)
     stub = CryptoStub(now, {"BTC/USD": 60_000.0}, {"BTC/USD": 55_000.0})

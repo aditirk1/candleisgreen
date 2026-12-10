@@ -159,7 +159,9 @@ clustering:
   refresh_days: 28
 
 execution:
-  mode: manual_simulation
+  # Aditi chose auto simulation on 2026-12-10 (D-186): orders go to the internal simulator without approval,
+  # still through the risk service. No broker and no real money.
+  mode: auto_simulation
   # Must stay false. The loader refuses any other value.
   live_trading_enabled: false
   simulator_starting_equity_usd: 100000
@@ -200,7 +202,8 @@ intraday:
     symbols: ["BTC/USD", "ETH/USD"]
     lookback_days: 7
     check_every_minutes: 60
-    target_weight: 0.015
+    # Kept small at Aditi's request (D-187): 0.5% of the account per coin.
+    target_weight: 0.005
     # Trade only when the holding is this fraction of the target away from it, so the position is not churned.
     rebalance_band: 0.25
 
@@ -236,6 +239,9 @@ sources:
     running_max_minutes: 180
     # The website waits this long for a job's short write to finish before it says the database is busy.
     website_db_wait_seconds: 2
+    # The scheduler checks this often whether prices are behind the latest session and, if so, collects the
+    # missing sessions. A missed slot (computer asleep, scheduler restarted) then repairs itself.
+    catch_up_check_minutes: 15
     # Missing daily bars. A missing symbol is explained when its exchange is outside the consolidated
     # feed, it was not tradable, it is a new listing, or it had no bar in this many earlier sessions.
     coverage_lookback_sessions: 10
@@ -415,9 +421,10 @@ assets:
     fee_tiers: [[0, 15, 25], [100000, 12, 22], [500000, 10, 20], [1000000, 8, 18], [10000000, 5, 15], [25000000, 2, 13], [50000000, 2, 12], [100000000, 0, 10]]
     max_order_notional_usd: 200000
     risk:
-      max_position_pct_equity: 0.02
-      max_total_pct_equity: 0.05
-      max_spread_bps: 50
+      # Tightened at Aditi's request (D-187): 1% per coin, 2% for all crypto, and no trade when the spread is wide.
+      max_position_pct_equity: 0.01
+      max_total_pct_equity: 0.02
+      max_spread_bps: 25
       min_book_depth_usd: 1000
       # An order book older than this, missing its time, or stamped in the future is refused.
       max_book_age_seconds: 15

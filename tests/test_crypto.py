@@ -15,7 +15,16 @@ from candleisgreen.sources.kraken import KrakenPublic, parse_ohlc, parse_ticker
 from candleisgreen.sources.public_http import HostNotAllowedError, PublicTransport
 
 CFG = load_config()
-CR = CFG.assets.crypto
+# The simulator mechanics below are tested at fixed limits, so they do not change when Aditi tightens hers.
+CR = CFG.assets.crypto.model_copy(update={"risk": CFG.assets.crypto.risk.model_copy(update={
+    "max_position_pct_equity": 0.02, "max_total_pct_equity": 0.05, "max_spread_bps": 50})})
+
+
+def test_the_configured_crypto_limits_stay_cautious():
+    """D-187: crypto stays small while orders run without approval."""
+    risk, trend = CFG.assets.crypto.risk, CFG.intraday.crypto_trend
+    assert trend.target_weight <= risk.max_position_pct_equity <= risk.max_total_pct_equity <= 0.02
+    assert trend.target_weight * len(trend.symbols) <= risk.max_total_pct_equity
 NOW = datetime(2026, 11, 28, 2, 30, tzinfo=timezone.utc)
 BOOK_NOW = datetime(2026, 11, 28, 2, 27, 45, tzinfo=timezone.utc)  # 6 seconds after the book's time
 BOOK = {"t": "2026-11-28T02:27:39Z",
@@ -225,13 +234,13 @@ def test_a_retry_returns_the_recorded_result_while_market_data_is_down(tmp_path,
         return {"BTC/USD": _fresh_book(BOOK_NOW)}
     monkeypatch.setattr(alpaca_crypto.AlpacaCrypto, "latest_orderbooks", books)
     api = TestClient(create_app(tmp_path, "http://127.0.0.1:9", CFG, clock=lambda: BOOK_NOW))
-    order = {"client_order_id": "retry-1", "side": "buy", "symbol": "BTC/USD", "notional": 1500}
+    order = {"client_order_id": "retry-1", "side": "buy", "symbol": "BTC/USD", "notional": 900}  # under the 1% limit
     first = api.post("/api/assets/crypto/simulate", json=order)
     assert first.status_code == 200 and first.json()["status"] == "filled"
     retry = api.post("/api/assets/crypto/simulate", json=order)
     assert retry.status_code == 200 and retry.json()["duplicate"] and retry.json()["fill"] == first.json()["fill"]
     assert calls["n"] == 1                                                        # the retry never asked for market data
-    reused = api.post("/api/assets/crypto/simulate", json={**order, "notional": 2000})
+    reused = api.post("/api/assets/crypto/simulate", json={**order, "notional": 950})
     assert reused.status_code == 409 and calls["n"] == 1
     new = api.post("/api/assets/crypto/simulate", json={**order, "client_order_id": "retry-2"})
     assert new.status_code == 503                                                 # a new order still needs fresh data

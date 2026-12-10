@@ -237,3 +237,34 @@ def test_the_ownership_job_never_holds_the_database_while_downloading():
     assert "ingest_insiders" not in body and "ingest_13f" not in body
     assert "fetch_insiders" in body and "fetch_13f" in body
     assert "conn" not in ownership.fetch_insiders.__code__.co_varnames and "conn" not in ownership.fetch_13f.__code__.co_varnames
+
+
+def test_the_start_up_collection_is_a_job_so_scheduled_slots_keep_their_times(tmp_path, monkeypatch):
+    import threading
+    import time
+    from apscheduler.schedulers.background import BackgroundScheduler
+    from apscheduler.triggers.date import DateTrigger
+    release, other_ran = threading.Event(), threading.Event()
+    monkeypatch.setattr(scheduler, "refresh", lambda *a, **k: release.wait(10))   # a start-up that takes a while
+    sched = BackgroundScheduler(timezone="UTC")
+    scheduler.add_jobs(sched, tmp_path, CFG, fake=True, data_only=False, refresh_now=True)
+    ids = {j.id for j in sched.get_jobs()}
+    assert {"startup_refresh", "price_check", "news_poll", "intraday"} <= ids
+    assert {s for s, *_ in scheduler.scheduled_slots(CFG, data_only=False)} <= ids
+    assert isinstance(sched.get_job("startup_refresh").trigger, DateTrigger)
+    sched.add_job(other_ran.set, "interval", seconds=0.2, id="probe")
+    sched.start()
+    try:
+        assert other_ran.wait(5)          # the clock runs while the start-up collection is still going
+    finally:
+        release.set()
+        sched.shutdown(wait=False)
+
+
+def test_the_price_check_collects_only_when_prices_are_behind(tmp_path):
+    now = datetime(2026, 12, 10, 21, 43, tzinfo=UTC)          # 16:43 New York, after the close plus the delay
+    assert jobs.prices_behind(tmp_path, now, CFG)             # nothing recorded yet
+    out = scheduler._price_check(now, tmp_path, CFG, True)
+    assert out["ran"] and "2026-12-10" in out["sessions"]
+    assert not jobs.prices_behind(tmp_path, now, CFG)
+    assert scheduler._price_check(now, tmp_path, CFG, True) == {"ran": False, "reason": "prices are current"}
