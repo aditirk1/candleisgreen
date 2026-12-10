@@ -180,6 +180,7 @@ parameters:
   sources.recorder.close_time_local: {basis: external_fact, source: "Regular US equity session close. Early closes end sooner, so this is conservative for first_usable_at", as_of: "2026-11-24"}
   sources.recorder.heartbeat_max_age_hours: {basis: provisional, review: Age after which the local fallback runs the job}
   sources.recorder.running_max_minutes: {basis: provisional, review: "How long a price collection may show as in progress. A catch-up of several sessions takes minutes, so three hours means it stopped"}
+  sources.recorder.website_db_wait_seconds: {basis: provisional, review: "Jobs hold the database only for short writes, so a two second wait lets most website reads through"}
 
   models.ts_momentum.lookback_days: {basis: provisional, review: "Twelve months, the usual time-series momentum lookback (Moskowitz, Ooi and Pedersen 2012). The exact value is a starting point"}
   models.ts_momentum.skip_days: {basis: provisional, review: Skips the most recent month to avoid short-term reversal}
@@ -224,6 +225,7 @@ parameters:
   news.live_view_hours: {basis: provisional, review: "Spec NEWS LIVE view length"}
   news.recent_view_days: {basis: provisional, review: "Spec RECENT view length"}
   news.max_summary_chars: {basis: safeguard, change_policy: Keeps stored text to summaries. Full articles are never stored}
+  news.poll_minutes: {basis: provisional, review: "How quickly a new government press release shows. SEC and the Federal Reserve post a few items a day, so 5 minutes is well inside SEC's fair access limit"}
 
   research.criteria.new_factor_min_t: {basis: empirical, source: "Harvey, Liu and Zhu (2016), RFS 29(1): a newly discovered cross-sectional factor should clear a t-ratio of about 3.0. Applies to that case only"}
   research.criteria.fdr_level: {basis: provisional, review: Conventional false discovery rate level}

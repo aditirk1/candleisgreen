@@ -168,11 +168,17 @@ class NewsStore:
                 for r in rows]
 
     def clusters(self, when: datetime, since: Optional[datetime] = None) -> list[dict]:
+        """Stories known before `when`. `since` keeps stories that happened since then: a story's time is
+        its publication time, or the time it was seen when the source gives none. A feed read for the
+        first time returns its older items too, and those must not show as new."""
         items = self.as_of(when, since=since, limit=1000)
         groups: dict[str, list[NewsItem]] = {}
         for it in items:
             groups.setdefault(it.cluster_id, []).append(it)
-        return [{"cluster_id": cid, "headline": g[-1].title, "items": len(g), "feeds": sorted({x.feed for x in g}),
+        if since is not None:
+            cut = ensure_utc(since)
+            groups = {cid: g for cid, g in groups.items() if _story_time(g) >= cut}
+        return [{"cluster_id": cid, "story_time": _story_time(g).isoformat(), "headline": g[-1].title, "items": len(g), "feeds": sorted({x.feed for x in g}),
                  "first_usable_at": min(x.first_usable_at for x in g).isoformat(), "tickers": sorted({t for x in g for t in x.tickers}),
                  "links": [x.link for x in g], "summary": max((x.summary for x in g), key=len),
                  "published_at": min((x.published_at for x in g if x.published_at), default=None),
@@ -181,6 +187,12 @@ class NewsStore:
                                    "first_seen_at": x.first_seen_at.isoformat(),
                                    "first_usable_at": x.first_usable_at.isoformat()} for x in g]}
                 for cid, g in groups.items()]
+
+
+def _story_time(group: list[NewsItem]) -> datetime:
+    """When the story happened: the earliest publication time, else the earliest time it was seen."""
+    published = [x.published_at for x in group if x.published_at]
+    return min(published) if published else min(x.first_seen_at for x in group)
 
 
 def fetch(feed: FeedConfig, user_agent: str, timeout: float = 30) -> bytes:

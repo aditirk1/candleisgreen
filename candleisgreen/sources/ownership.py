@@ -137,37 +137,62 @@ def _accepted(s: str) -> datetime:
     return ensure_utc(datetime.fromisoformat(s.replace("Z", "+00:00")))
 
 
-def ingest_insiders(client, cik: str, conn, limit: int = 40) -> dict:
-    """Form 4 filings in the issuer's EDGAR filing list. Safe to rerun."""
+def known_form4(conn, cik: str) -> set[str]:
+    """Form 4 accessions already stored for an issuer, so a rerun downloads only new filings."""
     ensure_tables(conn)
+    return {r[0] for r in conn.execute("SELECT DISTINCT accession FROM insider_transactions WHERE issuer_cik = ?",
+                                       [str(cik).zfill(10)]).fetchall()}
+
+
+def fetch_insiders(client, cik: str, known: set[str], limit: int = 40) -> dict:
+    """The network half: the issuer's filing list and each new Form 4. Touches no database."""
     r = client.submissions(cik)["filings"]["recent"]
-    added = seen = 0
+    large, form4, seen = [], [], 0
     for i, form in enumerate(r["form"]):
         if form in LARGE_HOLDER_FORMS:
             acc = r["accessionNumber"][i]
             url = f"{client.cfg.archives_base_url}/{int(cik)}/{acc.replace('-', '')}/"
-            conn.execute("INSERT OR IGNORE INTO large_holder_filings VALUES (?,?,?,?,?,?)",
-                         [acc, str(cik).zfill(10), form, r["filingDate"][i], to_micros(_accepted(r["acceptanceDateTime"][i])), url]).fetchall()
+            large.append([acc, str(cik).zfill(10), form, r["filingDate"][i], to_micros(_accepted(r["acceptanceDateTime"][i])), url])
         if form != "4" or seen >= limit:
             continue
         seen += 1
         acc = r["accessionNumber"][i]
+        if acc in known:
+            continue
         name = r["primaryDocument"][i].rsplit("/", 1)[-1]  # the raw XML, not the XSL-rendered view
         url = f"{client.cfg.archives_base_url}/{int(cik)}/{acc.replace('-', '')}/{name}"
-        if conn.execute("SELECT count(*) FROM insider_transactions WHERE accession = ?", [acc]).fetchall()[0][0]:
-            continue
-        for row in parse_form4(client.document(cik, acc, name), acc, _accepted(r["acceptanceDateTime"][i]), url):
-            conn.execute("INSERT OR IGNORE INTO insider_transactions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
-                row["accession"], row["row_index"], row["issuer_cik"], row["issuer_ticker"], row["owner_cik"], row["owner_name"],
-                row["role"], row["plan_10b5_1"], row["security"], row["code"], row["transaction_date"], to_micros(row["disclosed_at"]),
-                row["shares"], row["price"], row["acquired_disposed"], row["owned_after"], row["direct_indirect"], row["url"]]).fetchall()
-            added += 1
-    return {"form4_filings_read": seen, "transactions_added": added}
+        form4 += parse_form4(client.document(cik, acc, name), acc, _accepted(r["acceptanceDateTime"][i]), url)
+    return {"large_holder": large, "form4": form4, "form4_filings_read": seen}
 
 
-def ingest_13f(client, manager_cik: str, conn) -> dict:
-    """The manager's latest 13F-HR. The information table is the XML file that is not the cover page."""
+def write_insiders(conn, fetched: dict) -> int:
+    """The database half. Takes milliseconds. Safe to rerun."""
     ensure_tables(conn)
+    for row in fetched["large_holder"]:
+        conn.execute("INSERT OR IGNORE INTO large_holder_filings VALUES (?,?,?,?,?,?)", row).fetchall()
+    added = 0
+    for row in fetched["form4"]:
+        if conn.execute("SELECT count(*) FROM insider_transactions WHERE accession = ? AND row_index = ?",
+                        [row["accession"], row["row_index"]]).fetchall()[0][0]:
+            continue
+        conn.execute("INSERT OR IGNORE INTO insider_transactions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
+            row["accession"], row["row_index"], row["issuer_cik"], row["issuer_ticker"], row["owner_cik"], row["owner_name"],
+            row["role"], row["plan_10b5_1"], row["security"], row["code"], row["transaction_date"], to_micros(row["disclosed_at"]),
+            row["shares"], row["price"], row["acquired_disposed"], row["owned_after"], row["direct_indirect"], row["url"]]).fetchall()
+        added += 1
+    return added
+
+
+def ingest_insiders(client, cik: str, conn, limit: int = 40) -> dict:
+    """Form 4 filings in the issuer's EDGAR filing list, with a connection already open. Safe to rerun.
+    Scheduled jobs call known_form4, fetch_insiders and write_insiders separately, so the database is
+    never held while downloading."""
+    fetched = fetch_insiders(client, cik, known_form4(conn, cik), limit)
+    return {"form4_filings_read": fetched["form4_filings_read"], "transactions_added": write_insiders(conn, fetched)}
+
+
+def fetch_13f(client, manager_cik: str) -> dict:
+    """The network half for the manager's latest 13F-HR. The information table is the XML file that is not the cover page."""
     subs = client.submissions(manager_cik)
     r = subs["filings"]["recent"]
     idx = next((i for i, f in enumerate(r["form"]) if f in ("13F-HR", "13F-HR/A")), None)
@@ -182,11 +207,23 @@ def ingest_13f(client, manager_cik: str, conn) -> dict:
     rows = parse_13f(client.document(manager_cik, acc, files[0]))
     url = f"{client.cfg.archives_base_url}/{int(manager_cik)}/{folder}/{files[0]}"
     when = to_micros(_accepted(r["acceptanceDateTime"][idx]))
-    for h in rows:
-        conn.execute("INSERT OR IGNORE INTO institutional_holdings VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", [
-            acc, str(manager_cik).zfill(10), subs.get("name"), r["reportDate"][idx], when, h["cusip"], h["issuer_name"],
-            h["title_of_class"], h["value_usd"], h["shares"], h["share_type"], h["put_call"], url]).fetchall()
-    return {"status": "OK", "accession": acc, "period_end": r["reportDate"][idx], "holdings": len(rows)}
+    return {"status": "OK", "accession": acc, "period_end": r["reportDate"][idx], "rows": [[
+        acc, str(manager_cik).zfill(10), subs.get("name"), r["reportDate"][idx], when, h["cusip"], h["issuer_name"],
+        h["title_of_class"], h["value_usd"], h["shares"], h["share_type"], h["put_call"], url] for h in rows]}
+
+
+def write_13f(conn, fetched: dict) -> dict:
+    if fetched["status"] != "OK":
+        return fetched
+    ensure_tables(conn)
+    for row in fetched["rows"]:
+        conn.execute("INSERT OR IGNORE INTO institutional_holdings VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", row).fetchall()
+    return {"status": "OK", "accession": fetched["accession"], "period_end": fetched["period_end"], "holdings": len(fetched["rows"])}
+
+
+def ingest_13f(client, manager_cik: str, conn) -> dict:
+    """The manager's latest 13F-HR, with a connection already open."""
+    return write_13f(conn, fetch_13f(client, manager_cik))
 
 
 def _rows(conn, sql: str, args: list) -> list[dict]:

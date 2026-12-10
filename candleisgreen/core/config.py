@@ -283,6 +283,7 @@ class RecorderConfig(_Section):
     close_time_local: str
     heartbeat_max_age_hours: float = Field(gt=0)
     running_max_minutes: float = Field(gt=0)
+    website_db_wait_seconds: float = Field(ge=0)
     coverage_lookback_sessions: int = Field(gt=0)
     repair_max_attempts: int = Field(ge=0)
     repair_window_sessions: int = Field(gt=0)
@@ -401,6 +402,7 @@ class NewsConfig(_Section):
     live_view_hours: float = Field(gt=0)
     recent_view_days: float = Field(gt=0)
     max_summary_chars: int = Field(gt=0)
+    poll_minutes: float = Field(gt=0)
 
 
 class MarketsConfig(_Section):

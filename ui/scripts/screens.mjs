@@ -142,11 +142,12 @@ await page.getByLabel("Search headlines").fill("Nova Scotia");
 check((await page.locator(".story").count()) === 1, "headline search narrows the list");
 await page.getByLabel("Search headlines").fill("");
 await page.getByRole("button", { name: "Newest" }).click();
+await page.waitForLoadState("networkidle");
 await page.locator(".story").first().waitFor();
 check(true, "stories sort by recency");
-const firstSave = page.locator(".story button.icon").first();
-await firstSave.click();
-check((await firstSave.getAttribute("aria-pressed")) === "true", "a story can be saved");
+await page.locator(".story button.icon").first().click();
+await page.locator('.story button.icon[aria-pressed="true"]').first().waitFor({ timeout: 5000 }).catch(() => {});
+check((await page.locator('.story button.icon[aria-pressed="true"]').count()) === 1, "a story can be saved");
 await page.screenshot({ path: `${out}/news-terminal.png`, fullPage: true });
 
 await nav("Reasoning");

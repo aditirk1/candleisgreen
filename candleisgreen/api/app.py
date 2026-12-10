@@ -103,7 +103,8 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
     def with_store(fn):
         """Short read-only access to the price database. Returns None when it is busy."""
         try:
-            store = PointInTimeStore(workdir / "pit.duckdb", read_only=True)
+            store = PointInTimeStore(workdir / "pit.duckdb", read_only=True,
+                                     lock_wait_seconds=cfg.sources.recorder.website_db_wait_seconds)
         except Exception:
             return None
         try:
@@ -551,9 +552,9 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
         if ticker:
             rows = [r for r in rows if ticker.upper() in r["tickers"]]
         if sort == "recency":
-            rows.sort(key=lambda r: (r["first_usable_at"], r["rank"]["score"]), reverse=True)
+            rows.sort(key=lambda r: (r["story_time"], r["rank"]["score"]), reverse=True)
         else:
-            rows.sort(key=lambda r: (r["rank"]["score"], r["first_usable_at"]), reverse=True)
+            rows.sort(key=lambda r: (r["rank"]["score"], r["story_time"]), reverse=True)
         return {"view": view.upper(), "clusters": rows,
                 "sort": sort, "ranking": {"material_threshold": ranking["material_threshold"],
                                           "method": "Sum of: names a listed company, names a company held or proposed, category weight, repeats, minus a routine-announcement penalty. Weights in config/news_rules.yaml"},

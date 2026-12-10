@@ -63,12 +63,15 @@ def test_news_and_stock_endpoints(tmp_path):
     ingest(feed, (ROOT / "tests" / "fixtures" / "rss" / "fed_press.xml").read_bytes(), news, EXEC_NOW - timedelta(hours=2), env.cfg)
     news.close()
     api = TestClient(create_app(tmp_path, "http://127.0.0.1:9", env.cfg, clock=lambda: EXEC_NOW))
-    rows = api.get("/api/news", params={"view": "live"}).json()["clusters"]
+    # Published on 2026-10-08 and first seen 2 hours ago: an old story, so the 72-hour view leaves it out.
+    assert not any("American Express" in r["headline"] for r in api.get("/api/news", params={"view": "live"}).json()["clusters"])
+    rows = api.get("/api/news", params={"view": "recent"}).json()["clusters"]
     axp = next(r for r in rows if "American Express" in r["headline"])
+    assert axp["story_time"].startswith("2026-10-08")
     assert axp["tickers"] == ["AXP"] and axp["category"]["label"] == "Enforcement"
     assert axp["prices"]["tickers"][0]["reason"] == "not in the recorded data"
     assert all(r["summary"] is None or r["summary"].rstrip(".") != r["headline"].rstrip(".") for r in rows)
-    assert [r["headline"] for r in api.get("/api/news", params={"view": "live", "ticker": "AXP"}).json()["clusters"]] == [axp["headline"]]
+    assert [r["headline"] for r in api.get("/api/news", params={"view": "recent", "ticker": "AXP"}).json()["clusters"]] == [axp["headline"]]
     s = api.get("/api/stock/UPCO").json()
     assert s["status"] == "OK" and s["name"] == "Upward Industries Inc" and "uptrend" in s["system_view"]
     assert max(h["date"] for h in s["history"]) <= EXEC_NOW.date().isoformat()

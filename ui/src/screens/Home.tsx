@@ -19,7 +19,7 @@ type Home = {
   system_health: { part: string; status: string; detail: string }[];
   positions: Position[];
 };
-type Story = { cluster_id: string; headline: string; first_usable_at: string; tickers: string[]; category: { label: string } | null; rank: { materiality: string; score: number } };
+type Story = { cluster_id: string; headline: string; first_usable_at: string; story_time?: string; tickers: string[]; category: { label: string } | null; rank: { materiality: string; score: number } };
 type Opp = { proposal_id: string; symbol: string; side: string; quantity: number; signal_strength: number | null; status: string; direction?: string };
 type Watch = { symbol: string; price: number | null; change: number | null; status: string };
 const MIN_POINTS = 5;
@@ -82,7 +82,7 @@ export function HomeScreen({ tick, onGo }: { tick: number; onGo: (screen: string
         <section className="panel"><h2>Market developments</h2>
           {stories === null ? <p className="muted">Loading</p> : stories.length === 0 ? <p className="muted">No material stories in the last 90 days.</p> : (
             <ul className="plain list">{stories.map((s) => (
-              <li key={s.cluster_id}><span className="muted small">{s.category?.label ?? "News"}{s.tickers.length ? `, ${s.tickers.join(", ")}` : ""}, {timeET(s.first_usable_at)}</span><br />
+              <li key={s.cluster_id}><span className="muted small">{s.category?.label ?? "News"}{s.tickers.length ? `, ${s.tickers.join(", ")}` : ""}, {timeET(s.story_time ?? s.first_usable_at)}</span><br />
                 <button className="link left" onClick={() => onGo("news")} data-source-text>{s.headline}</button></li>))}
             </ul>)}
         </section>

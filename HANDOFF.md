@@ -32,6 +32,8 @@ Aditi started `make live` after five days off and saw "Feed STALE" and "Price da
 | Home said "The next decision runs after the close" under make live, which never runs decisions | Home says decisions run only with make trade when the scheduler collects data only |
 | Home showed NO DATA while a data job held the price database | Home keeps the last known state and shows CHECKING when it has none |
 | FRED answered HTTP 400 on Aditi's first live run and the log gave no reason. One refused series stopped all six | FRED's own message is shown with the key removed, and the other series are still stored. The cause is not known yet: the message on the next run will say whether it is the key or a request limit |
+| News arrived only twice a day, and a feed's first read showed old items (published 2026-11-18) as new on 2026-12-09 | Feeds are read every 5 minutes all day. Stories are dated and selected by publication time. Models still see a story only from when it was first seen |
+| The ownership job held the price database while downloading from SEC, issuer after issuer, so the website read it as busy for minutes | Downloads run with the database closed, writes take milliseconds, and the website waits up to 2 seconds before calling it busy |
 
 The server secrets template in `deploy/install.sh` now lists the OANDA keys.
 

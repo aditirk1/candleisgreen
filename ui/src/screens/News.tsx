@@ -7,7 +7,7 @@ import { load, save, useMode } from "../theme";
 type Move = { ticker: string; session: string | null; move: number | null; reason?: string };
 type Item = { feed: string; title: string; link: string; license: string; published_at: string | null; first_seen_at: string; first_usable_at: string };
 type Cluster = {
-  cluster_id: string; headline: string; summary: string | null; excerpt?: string; items: number; feeds: string[]; first_usable_at: string; published_at?: string | null;
+  cluster_id: string; headline: string; summary: string | null; excerpt?: string; items: number; feeds: string[]; first_usable_at: string; story_time?: string; published_at?: string | null;
   tickers: string[]; links: string[]; sectors?: Record<string, string>; model_relevance?: string[]; items_detail?: Item[];
   category: { id: string; label: string; what_it_is: string; can_affect: string; hypothesis?: string } | null;
   prices: { tickers: Move[]; market: { session: string; move: number; names: number } | null } | null;
@@ -27,7 +27,7 @@ function StoryCard({ c, read, saved, onRead, onSave }: { c: Cluster; read: boole
     <article className={`story${open ? " open" : ""}${read ? " read" : ""}`}>
       <div className="story-row">
         <button className="story-head" onClick={() => { setOpen(!open); if (!open) onRead(); }} aria-expanded={open}>
-          <span className="story-meta">{timeET(c.first_usable_at)}</span>
+          <span className="story-meta">{timeET(c.story_time ?? c.first_usable_at)}</span>
           {c.category && <span className="tag">{c.category.label}</span>}
           <span className="story-title" data-source-text>{c.headline}</span>
           {c.tickers.length > 0 && <span className="story-tickers">{c.tickers.join(", ")}</span>}

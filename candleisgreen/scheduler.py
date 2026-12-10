@@ -64,15 +64,19 @@ def _ownership(now, workdir, cfg, fake):
     insiders, failed = 0, []
     for c in ciks:
         try:
-            with open_db(workdir, cfg) as (store, _):
-                insiders += ownership.ingest_insiders(client, c, store.connection, limit=10)["transactions_added"]
+            with open_db(workdir, cfg) as (store, _):                       # short read
+                known = ownership.known_form4(store.connection, c)
+            fetched = ownership.fetch_insiders(client, c, known, limit=10)  # database closed while downloading
+            with open_db(workdir, cfg) as (store, _):                       # short write
+                insiders += ownership.write_insiders(store.connection, fetched)
                 store.connection.execute("INSERT INTO ownership_log VALUES (?, ?)", [c, to_micros(now)]).fetchall()
         except Exception as exc:  # noqa: BLE001
             failed.append(f"{c}: {type(exc).__name__}")
     managers = []
     for m in cfg.sources.sec.managers_13f:
+        fetched = ownership.fetch_13f(client, m)                            # database closed while downloading
         with open_db(workdir, cfg) as (store, _):
-            managers.append(ownership.ingest_13f(client, m, store.connection))
+            managers.append(ownership.write_13f(store.connection, fetched))
     return {"ran": True, "issuers": len(ciks), "insider_transactions_added": insiders, "failed": failed[:10], "managers": len(managers)}
 
 
@@ -353,11 +357,16 @@ def serve(workdir: Path, fake: bool, data_only: bool = False, refresh_now: bool 
     for slot, h, m, tz, grace in scheduled_slots(cfg, data_only):
         sched.add_job(lambda s=slot: run_slot(s, datetime.now(UTC), workdir, cfg, fake), "cron", hour=h, minute=m,
                       timezone=tz or "UTC", id=slot, coalesce=True, misfire_grace_time=grace)
+    # News all day: every feed is read every news.poll_minutes, so a new story shows within minutes.
+    sched.add_job(lambda: run_slot_jobs([("news", _news)], "news", datetime.now(UTC), workdir, cfg, fake),
+                  "interval", minutes=cfg.news.poll_minutes, id="news_poll", coalesce=True, max_instances=1,
+                  misfire_grace_time=int(cfg.news.poll_minutes * 60))
     for name, seconds in continuous_jobs(cfg, data_only):
         sched.add_job(lambda: run_slot_jobs([("intraday", _intraday)], "continuous", datetime.now(UTC), workdir, cfg, fake),
                       "interval", seconds=seconds, id=name, coalesce=True, max_instances=1, misfire_grace_time=seconds)
     print(f"Scheduler running for {workdir}{', data jobs only' if data_only else ''}. Slots: "
           + ", ".join(f"{s} {h:02d}:{m:02d} {tz or 'UTC'}" for s, h, m, tz, _ in scheduled_slots(cfg, data_only))
+          + f". News every {cfg.news.poll_minutes:g} minutes"
           + "".join(f". Continuous trading every {sec} seconds" for _, sec in continuous_jobs(cfg, data_only)), flush=True)
     sched.start()
 

@@ -4,6 +4,7 @@ Uses the offline synthetic market and fixtures. No live source is called.
 """
 import json
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -208,3 +209,31 @@ def test_one_refused_fred_series_does_not_stop_the_others(tmp_path, monkeypatch)
     monkeypatch.setattr(macro, "HttpFredTransport", Never)
     with pytest.raises(RuntimeError, match="every FRED series failed. FRED HTTP 400: Bad Request. The value"):
         global_research.refresh_macro(tmp_path, datetime(2026, 12, 10, 3, 0, tzinfo=UTC), CFG, fake=False)
+
+
+def test_a_feed_read_for_the_first_time_does_not_show_its_old_items_as_new(tmp_path):
+    from pathlib import Path
+    from candleisgreen.sources import rss
+    feed = next(f for f in CFG.news.feeds if f.name == "fed_press")
+    xml = (Path(__file__).parent / "fixtures" / "rss" / "fed_press.xml").read_bytes()
+    store = rss.NewsStore(tmp_path / "news.sqlite")
+    try:
+        seen = datetime(2026, 12, 9, 22, 41, tzinfo=UTC)  # first read of the feed, weeks after most items
+        assert rss.ingest(feed, xml, store, seen, CFG) > 0
+        now = seen + timedelta(minutes=5)
+        recent = store.clusters(now, since=now - timedelta(hours=72))
+        everything = store.clusters(now)
+        assert len(everything) > len(recent)
+        assert all(datetime.fromisoformat(c["story_time"]) >= now - timedelta(hours=72) for c in recent)
+        assert all(c["story_time"] <= c["first_usable_at"] for c in everything)  # published before it was seen
+    finally:
+        store.close()
+
+
+def test_the_ownership_job_never_holds_the_database_while_downloading():
+    from candleisgreen.sources import ownership
+    src = Path(scheduler.__file__).read_text()
+    body = src[src.index("def _ownership"):src.index("def _sec_fundamentals")]
+    assert "ingest_insiders" not in body and "ingest_13f" not in body
+    assert "fetch_insiders" in body and "fetch_13f" in body
+    assert "conn" not in ownership.fetch_insiders.__code__.co_varnames and "conn" not in ownership.fetch_13f.__code__.co_varnames

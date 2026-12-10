@@ -234,6 +234,8 @@ sources:
     # A price collection that started less than this long ago shows as UPDATING. An older one is
     # treated as stopped (the process was closed or the computer slept), and the feed shows STALE.
     running_max_minutes: 180
+    # The website waits this long for a job's short write to finish before it says the database is busy.
+    website_db_wait_seconds: 2
     # Missing daily bars. A missing symbol is explained when its exchange is outside the consolidated
     # feed, it was not tradable, it is a new listing, or it had no bar in this many earlier sessions.
     coverage_lookback_sessions: 10
@@ -345,6 +347,8 @@ news:
   live_view_hours: 72
   recent_view_days: 90
   max_summary_chars: 500
+  # The scheduler reads every feed this often, all day, in make live and make trade.
+  poll_minutes: 5
 
 markets:
   # Listings on these venues can be tagged direct. Everything else is research only (spec principle 11).
