@@ -182,3 +182,4 @@ td select.field { min-width: 76px; }
 .curve-plot .axis-text { fill: var(--chart-text); font-size: 11px; font-family: var(--font-ui); }
 .curve-plot .fit-line { stroke: var(--chart-line); stroke-width: 2; }
 .curve-plot .obs-dot { fill: var(--surface); stroke: var(--chart-line); stroke-width: 2; }
+.summary.compact.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }

@@ -113,6 +113,11 @@ await tab("Research sections", "Yield curve");
 await page.getByRole("heading", { name: /^Treasury yield curve on / }).waitFor();
 check((await page.locator(".curve-plot circle").count()) >= 10 && (await page.getByRole("table", { name: "Curve factors" }).count()) === 1,
   "yield curve shows recorded Treasury yields, the fitted curve and its three parts");
+await tab("Research sections", "Market state");
+await page.getByRole("heading", { name: /^Market state for / }).waitFor();
+await page.waitForFunction(() => !document.querySelector("[data-testid=regimes]")?.textContent?.includes("Loading"), null, { timeout: 60000 });
+check((await page.getByRole("table", { name: "Market states" }).count()) === 1 || (await page.locator("[data-testid=regimes] .na").count()) > 0,
+  "market state tab shows the states or a reason it is not available");
 await tab("Research sections", "Today");
 await page.getByRole("button", { name: "Decline" }).click();
 await page.getByRole("cell", { name: "Declined" }).first().waitFor({ timeout: 5000 }).catch(() => {});
@@ -432,7 +437,7 @@ for (const v of ["Options", "Crypto", "Forex", "Futures"]) {
   leaks(`Asset classes ${v}`, await ownText(page.locator("main")));
 }
 await nav("Research");
-for (const sub of ["Today", "Research ideas", "Volatility", "Yield curve", "Capture inbox"]) {
+for (const sub of ["Today", "Research ideas", "Volatility", "Market state", "Yield curve", "Capture inbox"]) {
   await tab("Research sections", sub);
   await page.waitForTimeout(500);
   const t = await ownText(page.locator("main"));

@@ -172,6 +172,18 @@
    "meaning": "A long-term yield minus a short-term yield. Below zero, the curve is inverted",
    "formula": "10-year yield minus 3-month yield, or minus 2-year yield",
    "typical": "Mostly 0 to 3 percentage points. Inversions have come before several US recessions, with long and varying lags"
+  },
+  "hmm_regime": {
+   "plain": "Hidden market state",
+   "meaning": "A model that assumes the market switches between a calm and a turbulent state, each with its own average and swing, and works out which one it is probably in",
+   "formula": "Gaussian hidden Markov model (Hamilton 1989), fitted by Baum-Welch",
+   "typical": "Calm spells often last months, turbulent ones weeks"
+  },
+  "filtered_probability": {
+   "plain": "Chance from past days only",
+   "meaning": "The probability of each state using returns up to that day and none after it, so it is what you could have known at the time",
+   "formula": "Forward pass of the hidden Markov model",
+   "typical": "Moves quickly after a run of large daily moves"
   }
  },
  "prerequisites": {
@@ -272,6 +284,12 @@
   "nelson_siegel": [
    "yield_spread"
   ],
-  "yield_spread": []
+  "yield_spread": [],
+  "hmm_regime": [
+   "volatility"
+  ],
+  "filtered_probability": [
+   "hmm_regime"
+  ]
  }
 }

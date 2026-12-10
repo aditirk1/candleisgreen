@@ -714,6 +714,36 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             return out
         return with_store(run) or {"symbol": sym, "status": "NOT AVAILABLE", "reason": "Price data is busy or missing"}
 
+    regime_cache: dict = {}
+
+    @app.get("/api/regimes/{symbol}")
+    def regimes_view(symbol: str):
+        """Calm and turbulent market states from a hidden Markov model, forward-filtered so each day
+        uses only returns up to that day. Research only: no order, limit or weight reads it."""
+        from ..analytics import regimes as rg
+        from ..data.adjust import adjust_closes
+        sym, now = symbol.upper(), clock()
+
+        def run(store, master):
+            iid = master.instrument_for_symbol(sym)
+            if iid is None:
+                return {"symbol": sym, "status": "NOT AVAILABLE", "reason": f"{sym} is not in the recorded data"}
+            closes = store.as_of(now).series(iid, "close")
+            raw = [(o.event_time.date(), o.value) for o in closes]
+            if not raw:
+                return {"symbol": sym, "status": "NOT AVAILABLE", "reason": f"No closes recorded for {sym}"}
+            key = (sym, raw[-1][0], len(raw), now.date())
+            if key in regime_cache:
+                return regime_cache[key]
+            adj = adjust_closes(raw, master.actions(iid), now.date())
+            out = rg.study([c for _, c in adj], [d.isoformat() for d, _ in adj], cfg.analytics,
+                           cfg.composite.research_portfolio.trading_days_per_year)
+            out.update({"symbol": sym, "source": closes[-1].vendor, "synthetic": closes[-1].vendor.endswith("synthetic")})
+            regime_cache.clear()
+            regime_cache[key] = out
+            return out
+        return with_store(run) or {"symbol": sym, "status": "NOT AVAILABLE", "reason": "Price data is busy or missing"}
+
     @app.get("/api/yield-curve")
     def yield_curve_view():
         """Treasury par yields known at the clock and their Nelson-Siegel fit. Research only."""

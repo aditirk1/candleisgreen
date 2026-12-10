@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Last updated: 2026-12-09. Working branch: `ux-redesign-intelligence`, draft pull request https://github.com/aditirk1/candleisgreen/pull/2, based on `spec-review-and-phase0` (draft pull request https://github.com/aditirk1/candleisgreen/pull/1).
+Last updated: 2026-12-10. Working branch: `ux-redesign-intelligence`, draft pull request https://github.com/aditirk1/candleisgreen/pull/2, based on `spec-review-and-phase0` (draft pull request https://github.com/aditirk1/candleisgreen/pull/1).
 
 ## Options, crypto, forex and futures (branch `multi-asset-research`, based on `ux-redesign-intelligence`)
 
@@ -18,6 +18,18 @@ Each asset class now records eight levels in `config/capabilities.yaml` (entries
 | 6. Live checks | Six live checks passed on 2026-11-28. Every run prints how many passed tests used live calls, real recorded responses, documented shapes with invented values, or offline logic | See `TEST_RESULTS.md` |
 
 Still not verified against a live service: Alpaca options, Alpaca stocks, OANDA (need your credentials), CME (site did not answer), Kraken (license unconfirmed).
+
+### Market state, 2026-12-10
+
+Research only (D-176 to D-178). No signal, limit, weight or order reads it.
+
+| Part | What it does | Tested by |
+| --- | --- | --- |
+| Model (`analytics/regimes.py`) | Two-state Gaussian hidden Markov model on daily returns, fitted by Baum-Welch on 2,000 days, refit every 63 days with a warm start. Only the forward filter is used, so a day's probability never uses a later day. A fit that does not give two distinct states (5% of days each, 5 days on average, 1.5 times the volatility) is refused and the screen says NOT AVAILABLE | `tests/test_regimes.py`: recovery of two known states, forward filter equal to brute force over every path, no lookahead, valid probabilities, refusal on returns with no regimes, a near-permanent state, short and bad histories |
+| Out of sample | Share of days turbulent, number of switches, the next day's return and volatility after each state, and the mixture variance forecast against the 21-day baseline (QLIKE, Diebold-Mariano) | Beats the baseline on simulated regime data, labels about 85% of days correctly |
+| Website | Research, Market state: ticker box (SPY by default), today's state, the chance of turbulent today and tomorrow, the two states, a chart of the turbulent probability, and the next-day checks. `GET /api/regimes/{symbol}` | API test, Playwright |
+
+On US market returns since 2010 (Kenneth French daily data, 4,200 days) the model found a calm state (12% annual volatility, about 66 days per spell) and a turbulent one (34%, about 21 days). The day after a turbulent day had 27% volatility against 12% after a calm day. The variance forecast showed no clear difference from the 21-day baseline (t = 0.29). The study needs 752 closes (500 to fit, 250 to score), so on `var/live` it works for tickers with the backfill from 2016. The first fits use fewer than 2,000 days until enough history exists.
 
 ### Treasury yield curve and data terms, 2026-12-09
 

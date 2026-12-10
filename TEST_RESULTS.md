@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-12-09, **563 passed, 14 skipped, 0 failed** on Python 3.13. The 14 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-12-10, **575 passed, 14 skipped, 0 failed** on Python 3.13. The 14 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 
@@ -14,6 +14,13 @@ uses invented values in a source's documented format and is not evidence the liv
 
 `.venv/bin/python -m pytest`: **412 passed, 8 skipped, 0 failed**.
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
+
+### Market state (hidden Markov model), 2026-12-10
+
+Full suite **575 passed, 14 skipped, 0 failed**. Evidence line: live API calls 0 passed and 14 skipped, real recorded responses 8, documented shape with invented values 25, offline logic 542.
+New: `tests/test_regimes.py`, 11 tests: Baum-Welch recovers two known states, the forward filter equals brute force over every path, no probability changes when later days change, probabilities sum to one, the study on simulated regime data beats the baseline and labels about 85% of days correctly, the result serializes to JSON, returns with no regimes give NOT AVAILABLE, a near-permanent state has no typical length, too little history, refused bad closes, and a check that only the API imports the model.
+`tests/test_api.py::test_regimes_report_no_distinct_states_on_a_steady_random_walk`. Frontend type check and build passed. Playwright: 128 browser checks passed, including the Market state tab.
+Run by hand on Kenneth French daily US market returns since 2010: two distinct states, 60 refits, none refused, 16 seconds.
 
 ### Treasury yield curve, 2026-12-09
 

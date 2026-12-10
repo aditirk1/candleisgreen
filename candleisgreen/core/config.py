@@ -554,6 +554,28 @@ class YieldCurveConfig(_Section):
     history_years: int = Field(ge=1)
 
 
+class RegimesConfig(_Section):
+    """Research measure only. No order, limit or weight reads it."""
+    states: int = Field(ge=2, le=4)
+    fit_days: int = Field(ge=250)
+    min_fit_days: int = Field(ge=250)
+    refit_days: int = Field(ge=1)
+    max_iterations: int = Field(ge=10)
+    tolerance: float = Field(gt=0)
+    turbulent_probability: float = Field(gt=0, lt=1)
+    min_eval_days: int = Field(ge=20)
+    min_state_volatility_ratio: float = Field(gt=0, lt=1)
+    min_state_share: float = Field(gt=0, lt=0.5)
+    min_volatility_ratio: float = Field(gt=1)
+    min_expected_days: float = Field(gt=1)
+
+    @model_validator(mode="after")
+    def _fit_window(self) -> "RegimesConfig":
+        if self.min_fit_days > self.fit_days:
+            raise ValueError("analytics.regimes.min_fit_days must not exceed fit_days")
+        return self
+
+
 class AnalyticsConfig(_Section):
     """Measurement only. Nothing here changes an order, a limit or a weight."""
     min_days_for_ratios: int = Field(ge=2)
@@ -567,6 +589,7 @@ class AnalyticsConfig(_Section):
     factors: FactorsConfig
     volatility: VolatilityConfig
     yield_curve: YieldCurveConfig
+    regimes: RegimesConfig
 
 
 class AppConfig(_Section):

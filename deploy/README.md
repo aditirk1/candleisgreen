@@ -29,6 +29,11 @@ sudo nano /etc/candleisgreen/candleisgreen.env      # paste your keys
 sudo systemctl restart candleisgreen-risk candleisgreen-api candleisgreen-scheduler
 ```
 
+If you already saved your keys on the Mac with `scripts/keys.sh`, copy that file instead of typing them.
+From the Mac: `scp ~/.config/candleisgreen/keys.env you@server:keys.env`. Then on the server:
+`sudo install -m 600 -o root -g root keys.env /etc/candleisgreen/candleisgreen.env && rm keys.env`,
+and restart the three services.
+
 The repository is private, so `git clone` needs access. The simplest is a read-only deploy key:
 `ssh-keygen -t ed25519 -f ~/.ssh/candleisgreen`, add the `.pub` file under the repository's
 Settings, Deploy keys, then clone with `git clone git@github.com:aditirk1/candleisgreen.git`.

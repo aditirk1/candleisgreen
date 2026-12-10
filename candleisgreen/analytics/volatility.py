@@ -202,7 +202,7 @@ def forecasts(o: np.ndarray, h: np.ndarray, l: np.ndarray, c: np.ndarray, cfg: V
     return {"r": r, "f": out, "garch_fits": gfits, "har_fits": hfits, "valid_ranges": int(parts["valid"].sum())}
 
 
-def _hac_mean(d: np.ndarray, lag: int) -> tuple[float, float]:
+def hac_mean(d: np.ndarray, lag: int) -> tuple[float, float]:
     """Mean and its Newey-West standard error."""
     n = d.size
     e = d - d.mean()
@@ -232,7 +232,7 @@ def compare(fc: dict, cfg: VolatilityConfig, days_per_year: int, hac_lag: int) -
         y, fe, fb = target[ok], f[ok], base[ok]
         q_e, q_b = np.log(fe) + y / fe, np.log(fb) + y / fb
         m_e, m_b = (y - fe) ** 2, (y - fb) ** 2
-        mean_d, se = _hac_mean(q_e - q_b, hac_lag)
+        mean_d, se = hac_mean(q_e - q_b, hac_lag)
         t = mean_d / se if se > 0 else 0.0
         p = 2 * (1 - norm.cdf(abs(t)))
         realized = math.sqrt(float(y.mean()) * days_per_year)

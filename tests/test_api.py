@@ -171,3 +171,19 @@ def test_yield_curve_fits_recorded_treasury_yields(tmp_path):
     assert out["status"] == "OK" and out["date"] == "2026-11-19"  # the clock is 09:40 New York on the 20th
     assert len(out["observed"]) == 14 and out["factors"]["now"]["rmse"] < 0.25
     assert out["spreads"]["10y_minus_3m"] is not None and out["history"][-1]["date"] == "2026-11-19"
+
+
+def test_regimes_report_no_distinct_states_on_a_steady_random_walk(tmp_path):
+    """BIGX is a random walk with one volatility, so the honest answer is that no regimes are found."""
+    env = build_env(tmp_path, "manual_simulation")
+    env.store.close()
+    rc = env.cfg.analytics.regimes.model_copy(update={"fit_days": 150, "min_fit_days": 120, "refit_days": 30, "min_eval_days": 60})
+    cfg = env.cfg.model_copy(update={"analytics": env.cfg.analytics.model_copy(update={"regimes": rc})})
+    with risk_service(tmp_path / "risk") as (risk, _):
+        api = TestClient(create_app(tmp_path, risk.base_url, cfg, clock=lambda: EXEC_NOW))
+        out = api.get("/api/regimes/bigx").json()
+        short = TestClient(create_app(tmp_path, risk.base_url, env.cfg, clock=lambda: EXEC_NOW)).get("/api/regimes/BIGX").json()
+        missing = api.get("/api/regimes/NOPE").json()
+    assert out["status"] == "NOT AVAILABLE" and out["symbol"] == "BIGX" and "distinct states" in out["reason"]
+    assert short["status"] == "NOT AVAILABLE" and "needs" in short["reason"]
+    assert missing["status"] == "NOT AVAILABLE"

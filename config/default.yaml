@@ -478,3 +478,16 @@ analytics:
     lambda_per_month: 0.0609
     min_maturities: 6
     history_years: 10
+  regimes:
+    states: 2
+    fit_days: 2000
+    min_fit_days: 500
+    refit_days: 63
+    max_iterations: 200
+    tolerance: 1.0e-6
+    turbulent_probability: 0.5
+    min_eval_days: 250
+    min_state_volatility_ratio: 0.25
+    min_state_share: 0.05
+    min_volatility_ratio: 1.5
+    min_expected_days: 5

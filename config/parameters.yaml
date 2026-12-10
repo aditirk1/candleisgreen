@@ -322,3 +322,15 @@ parameters:
   analytics.yield_curve.lambda_per_month: {basis: provisional, review: "Diebold and Li (2006): curvature loading peaks at 30 months. A fitted lambda is the alternative"}
   analytics.yield_curve.min_maturities: {basis: provisional, review: "Fewest maturities for a three-factor fit with some redundancy. Early years have 6 to 11"}
   analytics.yield_curve.history_years: {basis: provisional, review: "Years of daily factors sent to the screen"}
+  analytics.regimes.states: {basis: provisional, review: "Two states, calm and turbulent. More states fit better in sample and are harder to keep apart out of sample"}
+  analytics.regimes.fit_days: {basis: provisional, review: "About eight years per fit, so each fit holds several calm and turbulent spells"}
+  analytics.regimes.min_fit_days: {basis: provisional, review: "About two years before the first fit"}
+  analytics.regimes.refit_days: {basis: provisional, review: "Quarterly refits. State parameters move slowly, and each fit uses only data up to its date. Monthly refits took about 10 seconds per study"}
+  analytics.regimes.max_iterations: {basis: provisional, review: "Upper bound on fitting steps. Fits usually settle well before it"}
+  analytics.regimes.tolerance: {basis: provisional, review: "Stop fitting when the log-likelihood gains less than this"}
+  analytics.regimes.turbulent_probability: {basis: provisional, review: "A day counts as turbulent when the model gives that state more than even odds"}
+  analytics.regimes.min_eval_days: {basis: provisional, review: "About one year of out-of-sample days before results are shown"}
+  analytics.regimes.min_state_volatility_ratio: {basis: provisional, review: "No state may have a volatility below a quarter of the window's. Without a floor a state can collapse onto a few quiet days"}
+  analytics.regimes.min_state_share: {basis: provisional, review: "Each state must hold at least 5% of the fitted days, or the fit is reported as not finding distinct states"}
+  analytics.regimes.min_volatility_ratio: {basis: provisional, review: "The most turbulent state must swing at least 1.5 times as much as the calmest. Below that the states are not distinct. SPY fits usually give 2.5 to 3.5"}
+  analytics.regimes.min_expected_days: {basis: provisional, review: "A regime must last: each state's expected spell must be at least 5 days. A state left at once is a fat tail of one distribution, not a regime"}
