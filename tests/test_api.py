@@ -200,3 +200,23 @@ def test_home_says_decisions_are_off_when_the_scheduler_collects_data_only(tmp_p
         assert api.get("/api/home").json()["decisions_off"] is True
         scheduler.started(tmp_path, env.cfg, False, EXEC_NOW)
         assert api.get("/api/home").json()["decisions_off"] is False
+
+
+def test_home_never_reads_a_busy_price_database_as_no_data(tmp_path, monkeypatch):
+    from candleisgreen.api import app as app_module
+    env = build_env(tmp_path, "manual_simulation")
+    env.store.close()
+    with risk_service(tmp_path / "risk") as (risk, _):
+        api = TestClient(create_app(tmp_path, risk.base_url, env.cfg, clock=lambda: EXEC_NOW))
+        first = api.get("/api/home").json()["data"]["kind"]
+        assert first in ("SYNTHETIC", "LIVE")
+
+        class Busy:
+            def __init__(self, *a, **k):
+                raise RuntimeError("database is locked by another process")
+
+        monkeypatch.setattr(app_module, "PointInTimeStore", Busy)
+        assert api.get("/api/home").json()["data"]["kind"] == first  # the last answer is kept
+        fresh = TestClient(create_app(tmp_path, risk.base_url, env.cfg, clock=lambda: EXEC_NOW))
+        d = fresh.get("/api/home").json()["data"]
+        assert d["kind"] == "BUSY" and "writing prices" in d["note"]

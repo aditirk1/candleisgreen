@@ -51,7 +51,7 @@ export function HomeScreen({ tick, onGo }: { tick: number; onGo: (screen: string
   const critical = h.system_health.some((x) => x.status !== "OK" && x.status !== "NOT RUN");
   return (
     <div className="page home">
-      {h.data.kind !== "LIVE" && <div className={h.data.kind === "SYNTHETIC" ? "data-banner" : "data-banner none"} role="note"><strong>{h.data.kind === "SYNTHETIC" ? "DEMO DATA." : "NO DATA."}</strong> {h.data.note}.</div>}
+      {h.data.kind !== "LIVE" && <div className={h.data.kind === "SYNTHETIC" ? "data-banner" : "data-banner none"} role="note"><strong>{h.data.kind === "SYNTHETIC" ? "DEMO DATA." : h.data.kind === "BUSY" ? "CHECKING." : "NO DATA."}</strong> {h.data.note}.</div>}
 
       <section className="summary" aria-label="Account summary">
         <div className="metric main"><div className="label">Account value (USD)</div><div className="value">{usd(a.value)}</div></div>

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, time, timezone
@@ -31,6 +32,27 @@ ALL_START, ALL_END = "1776-07-04", "9999-12-31"
 VENDOR = "fred"
 
 
+class FredError(RuntimeError):
+    """FRED refused a request. Carries FRED's own explanation, with the key removed."""
+
+    def __init__(self, code: int, message: str):
+        super().__init__(f"FRED HTTP {code}: {message}")
+        self.code = code
+
+
+def fred_message(body: bytes, key: Optional[str]) -> str:
+    """FRED's error_message from a JSON or XML error body. The API key is never repeated."""
+    import re
+    text = body.decode("utf-8", "replace")
+    try:
+        msg = str(json.loads(text).get("error_message") or text)
+    except ValueError:
+        m = re.search(r'message="([^"]*)"', text)
+        msg = m.group(1) if m else text
+    msg = " ".join(msg.split())[:300]
+    return msg.replace(key, "[key]") if key else msg
+
+
 class MissingApiKeyError(RuntimeError):
     pass
 
@@ -44,8 +66,11 @@ class HttpFredTransport:
 
     def get(self, path: str, params: dict) -> Any:
         q = urllib.parse.urlencode({**params, "api_key": self.key, "file_type": "json"})
-        with urllib.request.urlopen(f"{self.base}/{path}?{q}", timeout=30) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(f"{self.base}/{path}?{q}", timeout=30) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            raise FredError(exc.code, fred_message(exc.read(), self.key)) from None
 
 
 class FixtureFredTransport:

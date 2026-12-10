@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from ..core.audit import AuditLog
 from ..core.config import AppConfig, load_config
-from ..core.timeutil import utc_now
+from ..core.timeutil import to_micros, utc_now
 from ..data.pit_store import PointInTimeStore
 from ..earnings import consensus_label, scorecard
 from ..execution_quality import by_window
@@ -113,6 +113,7 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
 
     def _master(store):
         return InstrumentMaster.reader(store.connection)
+    vendor_cache: dict = {}  # last known price vendors, kept while a data job holds the database
     app = FastAPI(title="CandleIsGreen workstation", docs_url=None, redoc_url=None)
     venue = "SIMULATION" if "simulation" in cfg.execution.mode else "PAPER"
 
@@ -265,8 +266,16 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
         trading_day = is_trading_day(local.date())
         is_open = trading_day and in_local_window(now, "09:30", "16:00", cfg.time.market_timezone)
         sources = {p["price_source"] for p in acct["positions"]}
-        vendors = with_store(lambda store, master: sorted({o.vendor for i in master.instruments()[:50]
-                                                            for o in store.as_of(now).series(i["instrument_id"], "close")[-1:]})) or []
+        # A sample of recorded closes says whether prices exist and whether they are synthetic. When a data job
+        # holds the database the last answer is kept, so a busy database never reads as no data.
+        found = with_store(lambda store, master: sorted({r[0] for r in store.connection.execute(
+            "SELECT vendor FROM observations WHERE field = 'close' AND first_usable_at < ? LIMIT 1000",
+            [to_micros(now)]).fetchall()}))
+        if found is not None:
+            vendor_cache["vendors"] = found
+        vendors = vendor_cache.get("vendors")
+        busy = vendors is None
+        vendors = vendors or []
         synthetic = any("synthetic" in (v or "") for v in list(sources) + vendors)
         attention = []
         if rs.get("kill_switch") is True:
@@ -318,8 +327,9 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
         ]
         return {
             "venue": venue, "mode": cfg.execution.mode, "now": now.isoformat(),
-            "data": {"kind": "SYNTHETIC" if synthetic else ("LIVE" if vendors else "NONE"),
-                     "note": "Every price is invented" if synthetic else ("Recorded market data, delayed" if vendors else "No price data recorded yet")},
+            "data": {"kind": "SYNTHETIC" if synthetic else ("LIVE" if vendors else ("BUSY" if busy else "NONE")),
+                     "note": "Every price is invented" if synthetic else ("Recorded market data, delayed" if vendors else
+                             ("A data job is writing prices. Checked again in a moment" if busy else "No price data recorded yet"))},
             "market": {"status": "OPEN" if is_open else "CLOSED", "trading_day": trading_day, "local_time": local.strftime("%H:%M")},
             "account": {"value": acct["equity"], "cash": acct["cash"], "starting_value": start,
                         "change_since_last_decision": acct["equity"] - prev,

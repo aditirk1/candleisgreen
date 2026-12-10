@@ -310,6 +310,8 @@ def describe(r: dict) -> str:
         return "failed: " + r["error"]
     if isinstance(d, dict) and d.get("status") == "NOT AVAILABLE":
         return "not available: " + str(d.get("reason"))
+    if isinstance(d, dict) and isinstance(d.get("failed"), dict) and d["failed"]:
+        return "ok, except " + ". ".join(f"{k}: {v}" for k, v in d["failed"].items())
     return "ok"
 
 

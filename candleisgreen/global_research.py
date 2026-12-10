@@ -62,10 +62,21 @@ def refresh_macro(workdir: Path, now: datetime, cfg, fake: bool) -> dict:
             return {"status": "NOT AVAILABLE", "reason": str(exc)}
         series = list(fc.series)
     from .data.db import open_db
-    fetched = {s.id: macro.to_observations(s.id, macro.all_vintages(transport, s.id), fc, s.license, now) for s in series}
+    fetched, failed = {}, {}
+    for s in series:  # one refused series does not stop the others
+        try:
+            fetched[s.id] = macro.to_observations(s.id, macro.all_vintages(transport, s.id), fc, s.license, now)
+        except Exception as exc:  # noqa: BLE001
+            failed[s.id] = str(exc) if isinstance(exc, macro.FredError) else f"{type(exc).__name__}: {exc}"
+    if series and not fetched:
+        first = next(iter(failed.values()))
+        raise RuntimeError(f"every FRED series failed. {first}")
     with open_db(workdir, cfg) as (store, _):                                 # opened only to write
         counts = {sid: store.add(obs) for sid, obs in fetched.items()}
-    return {"status": "OK", "added": counts, "synthetic": fake}
+    out = {"status": "OK", "added": counts, "synthetic": fake}
+    if failed:
+        out["failed"] = failed
+    return out
 
 
 TRIALS_FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "trials"

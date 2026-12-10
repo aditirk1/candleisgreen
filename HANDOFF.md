@@ -30,6 +30,8 @@ Aditi started `make live` after five days off and saw "Feed STALE" and "Price da
 | The website said "missed its schedule" while the catch-up was running | The feed shows UPDATING with the minutes since it started. STALE says whether make live may not be running, or that a collection stopped part way |
 | No job read the news feeds on live data, so Market developments was always empty | New `news` data job at 17:00 UTC and after the US recording |
 | Home said "The next decision runs after the close" under make live, which never runs decisions | Home says decisions run only with make trade when the scheduler collects data only |
+| Home showed NO DATA while a data job held the price database | Home keeps the last known state and shows CHECKING when it has none |
+| FRED answered HTTP 400 on Aditi's first live run and the log gave no reason. One refused series stopped all six | FRED's own message is shown with the key removed, and the other series are still stored. The cause is not known yet: the message on the next run will say whether it is the key or a request limit |
 
 The server secrets template in `deploy/install.sh` now lists the OANDA keys.
 

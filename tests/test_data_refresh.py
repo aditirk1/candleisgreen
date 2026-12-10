@@ -168,3 +168,43 @@ def test_news_job_stores_feed_items_and_needs_the_sec_contact_for_sec_feeds(tmp_
     finally:
         store.close()
     assert rss.refresh(tmp_path, now, CFG, fake=True)["status"] == "NOT AVAILABLE"
+
+
+def test_fred_errors_carry_freds_message_without_the_key():
+    from candleisgreen.sources import macro
+    key = "abcdef0123456789abcdef0123456789"
+    body = ('{"error_code":400,"error_message":"Bad Request.  The value for variable api_key '
+            + key + ' is not registered."}').encode()
+    msg = macro.fred_message(body, key)
+    assert "not registered" in msg and key not in msg and "[key]" in msg
+    assert macro.fred_message(b'<error code="400" message="Bad Request.  Variable api_key has not been set."/>', key) \
+        == "Bad Request. Variable api_key has not been set."
+
+
+def test_one_refused_fred_series_does_not_stop_the_others(tmp_path, monkeypatch):
+    from candleisgreen import global_research
+    from candleisgreen.sources import macro
+    fixture = macro.FixtureFredTransport(global_research.FRED_API_FIXTURES)
+
+    class Partly:
+        def __init__(self, cfg):
+            pass
+
+        def get(self, path, params):
+            if params["series_id"] != "UNRATE":
+                raise macro.FredError(400, "Bad Request. Example refusal")
+            return fixture.get(path, params)
+
+    monkeypatch.setattr(macro, "HttpFredTransport", Partly)
+    out = global_research.refresh_macro(tmp_path, datetime(2026, 12, 10, 3, 0, tzinfo=UTC), CFG, fake=False)
+    assert out["added"]["UNRATE"] > 0 and "Example refusal" in out["failed"]["DGS10"]
+    line = scheduler.describe({"ok": True, "detail": out})
+    assert line.startswith("ok, except ") and "DGS10: FRED HTTP 400" in line
+
+    class Never(Partly):
+        def get(self, path, params):
+            raise macro.FredError(400, "Bad Request. The value for variable api_key is not registered.")
+
+    monkeypatch.setattr(macro, "HttpFredTransport", Never)
+    with pytest.raises(RuntimeError, match="every FRED series failed. FRED HTTP 400: Bad Request. The value"):
+        global_research.refresh_macro(tmp_path, datetime(2026, 12, 10, 3, 0, tzinfo=UTC), CFG, fake=False)
