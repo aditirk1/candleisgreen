@@ -1,0 +1,11 @@
+[Unit]
+Description=CandleIsGreen daily backup of var/live
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@DIR@
+EnvironmentFile=/etc/candleisgreen/candleisgreen.env
+ExecStart=@DIR@/.venv/bin/python -m candleisgreen.jobs backup --workdir var/live --to @BACKUP@
+NoNewPrivileges=yes
+PrivateTmp=yes

@@ -1,0 +1,295 @@
+{
+ "glossary_version": "1.1.0",
+ "terms": {
+  "alpha": {
+   "plain": "Expected gain",
+   "meaning": "Return the model expects beyond what the market and known factors explain",
+   "formula": "alpha = E[r] minus beta times market return",
+   "typical": "A few tenths of a percent a month is already large"
+  },
+  "volatility": {
+   "plain": "How much it swings",
+   "meaning": "Standard deviation of returns, scaled to a year",
+   "formula": "sigma_annual = sigma_daily times sqrt(252)",
+   "typical": "Large US stocks 15 to 40 percent a year"
+  },
+  "prob_positive": {
+   "plain": "Chance the edge is real",
+   "meaning": "Posterior probability that the signal's true mean return is above zero after shrinkage",
+   "formula": "P = Phi(mu_hat / se)",
+   "typical": "Above 0.9 is strong. Near 0.5 means no information"
+  },
+  "sharpe": {
+   "plain": "Return per unit of swing",
+   "meaning": "Mean excess return divided by its standard deviation, annualized",
+   "formula": "SR = mean / sd times sqrt(12) for monthly data",
+   "typical": "0.5 is decent for one signal. Above 2 usually means an error or overfitting"
+  },
+  "trial_count": {
+   "plain": "How many versions were tried",
+   "meaning": "Every variant tested, kept or not. More trials make a lucky result more likely",
+   "typical": "Compare a Sharpe ratio with this number before trusting it"
+  },
+  "slippage_bps": {
+   "plain": "Price paid versus the midpoint",
+   "meaning": "Fill price compared with the quote midpoint at arrival, in basis points",
+   "formula": "side times (fill minus mid) / mid times 10000",
+   "typical": "Liquid US stocks 1 to 10"
+  },
+  "signal_strength": {
+   "plain": "How strongly the model leans",
+   "meaning": "Model output before calibration. It is not a probability or a forecast return",
+   "typical": "Only the sign and rank are used until calibration exists"
+  },
+  "tier": {
+   "plain": "How much evidence",
+   "meaning": "Evidence tier from 1 (idea) to 6. Academic evidence stops at 3. Tier 4 needs a test on real data. Tier 5 needs results recorded in advance and your approval",
+   "typical": "Only tiers 4 and up can carry capital"
+  },
+  "economic": {
+   "plain": "Worth trading after costs",
+   "meaning": "Result of the walk-forward research portfolio at double the modeled costs"
+  },
+  "basis": {
+   "plain": "Why this number",
+   "meaning": "Empirical comes from a cited result. Safeguard limits damage and only you change it. Provisional is a starting setting under review. External fact has a source and a date"
+  },
+  "adv20": {
+   "plain": "Normal daily trading",
+   "meaning": "Average dollar volume over the last 20 sessions",
+   "typical": "Orders here stay under a small share of it"
+  },
+  "daily_return": {
+   "plain": "How much it moved in a day",
+   "meaning": "Change in closing price from one session to the next, as a fraction of the earlier close",
+   "formula": "Daily return = (today's close divided by yesterday's close) minus 1",
+   "typical": "Large US stocks usually move under 2 percent a day"
+  },
+  "standard_error": {
+   "plain": "How unsure the estimate is",
+   "meaning": "Standard deviation of an estimate across samples. A mean with a large standard error could easily be zero",
+   "formula": "se = sd / sqrt(n) for independent observations",
+   "typical": "Compare it with the estimate itself. A ratio above 1 means little information"
+  },
+  "cagr": {
+   "plain": "Yearly growth rate",
+   "meaning": "The steady yearly rate that turns the starting value into the ending value",
+   "formula": "CAGR = (ending value / starting value) to the power 1 / years, minus 1",
+   "typical": "A broad US stock index has averaged about 7 to 10 percent a year over long periods"
+  },
+  "volatility_drag": {
+   "plain": "Loss from swings",
+   "meaning": "How far the yearly growth rate falls below the average yearly return because gains and losses compound",
+   "formula": "about half the yearly variance, sigma squared / 2",
+   "typical": "About 2 percent a year at 20 percent volatility"
+  },
+  "max_drawdown": {
+   "plain": "Largest fall",
+   "meaning": "The biggest drop from a previous high to a later low, before a new high",
+   "formula": "max over time of 1 minus value / highest earlier value",
+   "typical": "Broad US stocks fell about 55 percent in 2007 to 2009"
+  },
+  "sortino": {
+   "plain": "Return per unit of loss risk",
+   "meaning": "Like the Sharpe ratio, but only losing days count as risk",
+   "formula": "mean return / downside deviation, scaled to a year",
+   "typical": "Above 1 is good over several years"
+  },
+  "expected_shortfall": {
+   "plain": "Average bad-day loss",
+   "meaning": "The average one-day loss on the worst 5 percent of days",
+   "formula": "minus the mean of returns at or below the 5th percentile",
+   "typical": "Broad US stocks about 2 to 3 percent"
+  },
+  "deflated_sharpe": {
+   "plain": "Chance it beats luck",
+   "meaning": "The probability that the true Sharpe ratio is above what the best of all tested versions would reach by chance",
+   "formula": "Bailey and Lopez de Prado 2014",
+   "typical": "0.95 or more is the usual bar"
+  },
+  "beta": {
+   "plain": "Market exposure",
+   "meaning": "How much the account moves for each 1 percent move in the benchmark",
+   "formula": "slope of account returns on benchmark returns",
+   "typical": "1 means it moves with the market, 0 means unrelated"
+  },
+  "factor_alpha": {
+   "plain": "Return left after known styles",
+   "meaning": "Yearly return not explained by market, size, value, profitability, investment and momentum",
+   "formula": "intercept of a regression of excess returns on the Fama-French factors and momentum",
+   "typical": "Most funds have none that is reliably above zero"
+  },
+  "pbo": {
+   "plain": "Chance the best version was luck",
+   "meaning": "How often the version that did best in one half of the history does worse than the middle version in the other half",
+   "formula": "Bailey, Borwein, Lopez de Prado and Zhu 2014",
+   "typical": "Below 0.2 is reassuring, near 0.5 means the choice was luck"
+  },
+  "ewma": {
+   "plain": "Recent-weighted volatility",
+   "meaning": "Volatility where each past day counts a little less than the day after it, so recent swings matter most",
+   "formula": "f(t) = lambda x f(t - 1) + (1 - lambda) x r(t)^2, lambda 0.94 (RiskMetrics 1996)",
+   "typical": "Reacts within days to a calm or turbulent market"
+  },
+  "garch": {
+   "plain": "Fitted volatility model",
+   "meaning": "A model fitted to the history that lets volatility jump after a big move and drift back toward its long-run level",
+   "formula": "h(t) = omega + alpha x r(t - 1)^2 + beta x h(t - 1) (Bollerslev 1986)",
+   "typical": "alpha near 0.1 and beta near 0.9 for stock indexes"
+  },
+  "har": {
+   "plain": "Daily, weekly and monthly volatility mix",
+   "meaning": "Forecasts tomorrow's variance from yesterday's, last week's and last month's average variance",
+   "formula": "Corsi 2009. Here built on daily high-low ranges, because no intraday data is recorded",
+   "typical": "Often the hardest forecast to beat with intraday data"
+  },
+  "range_volatility": {
+   "plain": "Volatility from the daily high and low",
+   "meaning": "Uses each day's open, high, low and close, which carry more information than the close alone",
+   "formula": "Parkinson 1980, Garman-Klass 1980, Rogers-Satchell 1991, Yang-Zhang 2000",
+   "typical": "The first three miss the overnight gap and read low"
+  },
+  "qlike": {
+   "plain": "Forecast error score",
+   "meaning": "Scores a variance forecast against the next day's squared return. It ranks forecasts correctly even though one day's move is a noisy measure",
+   "formula": "ln(forecast) + next squared return / forecast (Patton 2011)",
+   "typical": "Only differences between forecasts matter. Lower is better"
+  },
+  "vol_targeting": {
+   "plain": "Sizing to a steady swing",
+   "meaning": "Holds more when forecast volatility is low and less when it is high, aiming for the same volatility every day",
+   "formula": "weight = target / forecast volatility, capped (Moreira and Muir 2017)",
+   "typical": "Lowers the largest fall. The effect on return varies by asset"
+  },
+  "nelson_siegel": {
+   "plain": "Three-number curve fit",
+   "meaning": "Describes the whole yield curve with three numbers: a long-run level, how far short yields sit from long ones, and a bulge in the middle",
+   "formula": "Nelson and Siegel 1987, Diebold and Li 2006, lambda 0.0609 per month",
+   "typical": "Fits Treasury par yields to within about 0.1 percentage point"
+  },
+  "yield_spread": {
+   "plain": "Gap between two yields",
+   "meaning": "A long-term yield minus a short-term yield. Below zero, the curve is inverted",
+   "formula": "10-year yield minus 3-month yield, or minus 2-year yield",
+   "typical": "Mostly 0 to 3 percentage points. Inversions have come before several US recessions, with long and varying lags"
+  },
+  "hmm_regime": {
+   "plain": "Hidden market state",
+   "meaning": "A model that assumes the market switches between a calm and a turbulent state, each with its own average and swing, and works out which one it is probably in",
+   "formula": "Gaussian hidden Markov model (Hamilton 1989), fitted by Baum-Welch",
+   "typical": "Calm spells often last months, turbulent ones weeks"
+  },
+  "filtered_probability": {
+   "plain": "Chance from past days only",
+   "meaning": "The probability of each state using returns up to that day and none after it, so it is what you could have known at the time",
+   "formula": "Forward pass of the hidden Markov model",
+   "typical": "Moves quickly after a run of large daily moves"
+  }
+ },
+ "prerequisites": {
+  "daily_return": [],
+  "volatility": [
+   "daily_return"
+  ],
+  "sharpe": [
+   "daily_return",
+   "volatility"
+  ],
+  "standard_error": [
+   "volatility"
+  ],
+  "alpha": [
+   "daily_return"
+  ],
+  "prob_positive": [
+   "alpha",
+   "standard_error"
+  ],
+  "trial_count": [
+   "sharpe"
+  ],
+  "signal_strength": [
+   "daily_return",
+   "volatility"
+  ],
+  "adv20": [
+   "daily_return"
+  ],
+  "slippage_bps": [
+   "adv20"
+  ],
+  "economic": [
+   "sharpe",
+   "slippage_bps"
+  ],
+  "tier": [
+   "economic",
+   "prob_positive"
+  ],
+  "basis": [
+   "tier"
+  ],
+  "cagr": [
+   "daily_return"
+  ],
+  "volatility_drag": [
+   "cagr",
+   "volatility"
+  ],
+  "max_drawdown": [
+   "daily_return"
+  ],
+  "sortino": [
+   "sharpe"
+  ],
+  "expected_shortfall": [
+   "daily_return"
+  ],
+  "deflated_sharpe": [
+   "sharpe",
+   "trial_count"
+  ],
+  "beta": [
+   "daily_return",
+   "volatility"
+  ],
+  "factor_alpha": [
+   "alpha",
+   "beta"
+  ],
+  "pbo": [
+   "trial_count",
+   "sharpe"
+  ],
+  "ewma": [
+   "volatility"
+  ],
+  "garch": [
+   "volatility",
+   "ewma"
+  ],
+  "har": [
+   "volatility"
+  ],
+  "range_volatility": [
+   "volatility"
+  ],
+  "qlike": [
+   "volatility"
+  ],
+  "vol_targeting": [
+   "volatility",
+   "max_drawdown"
+  ],
+  "nelson_siegel": [
+   "yield_spread"
+  ],
+  "yield_spread": [],
+  "hmm_regime": [
+   "volatility"
+  ],
+  "filtered_probability": [
+   "hmm_regime"
+  ]
+ }
+}

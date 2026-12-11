@@ -1,0 +1,17 @@
+[Unit]
+Description=CandleIsGreen data scheduler (data jobs only, never order jobs)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@DIR@
+EnvironmentFile=/etc/candleisgreen/candleisgreen.env
+ExecStart=@DIR@/.venv/bin/python -m candleisgreen.scheduler serve --workdir var/live --data-only --refresh-now
+Restart=always
+RestartSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

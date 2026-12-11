@@ -1,0 +1,341 @@
+# Parameter registry. Every value in config/default.yaml is classified here.
+#
+# basis:
+#   empirical      A value taken from published evidence. Needs `source`. Changes only with
+#                  a new cited source or platform evidence in the experiment registry.
+#   safeguard      An engineering protection. Its job is to limit damage, not to fit data.
+#                  Never chosen by a search, backtest or optimizer. Aditi approves changes.
+#   provisional    An initial configuration with no evidence behind the exact number.
+#                  Needs `review`: what evidence would change it. Shown as PROVISIONAL
+#                  wherever it decides an outcome. Experiments may vary it, and every
+#                  variant counts in the trial registry.
+#   external_fact  An official or conventional number that is not a threshold (a fee rate,
+#                  a time zone). Needs `source` and `as_of`.
+#
+# Metadata keys (config_version, spec_version, any `description`) are not parameters.
+registry_version: "1.0.0"
+parameters:
+  time.market_timezone: {basis: external_fact, source: IANA time zone of US equity exchanges, as_of: "2026-11-17"}
+  time.decision_time_local: {basis: provisional, review: Move if data needed at decision time arrives later than 16:30 ET}
+  time.execution_window_start_local: {basis: provisional, review: "Compare measured slippage across alternative windows before fixing a permanent default (Q4)"}
+  time.execution_window_end_local: {basis: provisional, review: "Compare measured slippage across alternative windows before fixing a permanent default (Q4)"}
+  time.preopen_check_local: {basis: provisional, review: "Late enough to see overnight filings and halts, early enough to cancel before the window opens. Revisit once halt timing is measured"}
+
+  universe.min_price: {basis: provisional, review: Revisit with measured spreads and costs by price bucket (Q5)}
+  universe.min_median_dollar_volume_20d: {basis: provisional, review: Revisit with measured participation and slippage (Q5)}
+  universe.exit_min_price: {basis: provisional, review: Hysteresis width. Revisit with measured universe turnover}
+  universe.exit_min_median_dollar_volume_20d: {basis: provisional, review: Hysteresis width. Revisit with measured universe turnover}
+  universe.dollar_volume_window_days: {basis: provisional, review: Shorter windows react faster and are noisier}
+  universe.exclude_leveraged_inverse_etfs: {basis: safeguard, change_policy: Aditi approves}
+  universe.research_universes.biotech.min_price: {basis: provisional, review: Research only. Zero means no filter}
+  universe.research_universes.biotech.min_median_dollar_volume_20d: {basis: provisional, review: Research only. Zero means no filter}
+  universe.research_universes.biotech.sic_codes: {basis: provisional, review: "SIC 2834, 2835, 2836 and 8731 as the biotech definition. Revisit if names are missed"}
+
+  composite.min_history_days: {basis: provisional, review: "Below this a name has too few returns for volatility scaling. Revisit with the shortest signal lookback"}
+  composite.standardize.winsor_lower_pct: {basis: provisional, review: "Common practice, no evidence for the exact percentile"}
+  composite.standardize.winsor_upper_pct: {basis: provisional, review: "Common practice, no evidence for the exact percentile"}
+  composite.standardize.ts_std_window_days: {basis: provisional, review: One trading year by convention}
+  composite.standardize.ts_clip: {basis: safeguard, change_policy: Aditi approves. Limits the effect of one extreme score}
+  composite.standardize.ema_halflife_fraction_of_horizon: {basis: provisional, review: Trades turnover against signal decay. Test per family}
+
+  composite.research_portfolio.vol_target_annual: {basis: provisional, review: A scaling convention so signals compare on one scale. Any value works if used consistently}
+  composite.research_portfolio.research_nav_usd: {basis: provisional, review: Sets the impact cost of research portfolios. Should match a realistic book size}
+  composite.research_portfolio.newey_west_max_lag_days: {basis: provisional, review: Cap on the HAC lag for long horizons}
+  composite.research_portfolio.trading_days_per_year: {basis: external_fact, source: US equity market convention, as_of: "2026-11-17"}
+
+  composite.costs.sec_fee_per_million_usd_sold: {basis: external_fact, source: "SEC fee rate advisory 2026-2, https://www.sec.gov/rules-regulations/fee-rate-advisories/2026-2", as_of: "2026-04-04"}
+  composite.costs.finra_taf_per_share_sold: {basis: external_fact, source: "FINRA TAF fee holiday 2026-10-01 to 2026-12-31 (SR-FINRA-2026-021). Scheduled 2027 rate 0.000232 per share", as_of: "2026-10-01"}
+  composite.costs.finra_taf_max_per_trade_usd: {basis: external_fact, source: FINRA 2026 TAF schedule, as_of: "2026-10-01"}
+  composite.costs.borrow_rate_annual: {basis: provisional, review: Easy-to-borrow assumption. Understates hard-to-borrow names}
+  composite.costs.vol_lookback_days: {basis: provisional, review: Ex-ante volatility window for research portfolios}
+  composite.costs.min_vol_history_days: {basis: safeguard, change_policy: Aditi approves. No position without enough history to size it}
+  composite.costs.long_only_quantile: {basis: provisional, review: Top third. Test top quintile and decile as variants}
+
+  composite.edge.delta_us_published: {basis: empirical, source: "McLean and Pontiff (2016), JF 71(1): long-short returns 58% lower after publication, 97 predictors. Less severe estimates: Jensen, Kelly and Pedersen (2023) about 0.53, Chen and Zimmermann (2020) about 0.88"}
+  composite.edge.delta_non_us_published: {basis: empirical, source: "McLean and Pontiff (2016) data-mining share of 26%, and Jacobs and Mueller (2020), JFE 135(1): no reliable post-publication decline outside the US"}
+  composite.edge.delta_other_published: {basis: provisional, review: Extrapolated from equity results to other families. No direct evidence}
+  composite.edge.omega_factor: {basis: provisional, review: Caps paper-only confidence at P of 0.977 (REVIEW E3)}
+  composite.edge.cold_start_tau_annual: {basis: provisional, review: Allows a Sharpe of about 0.5 either way at one standard deviation}
+  composite.edge.tau_floor_annual: {basis: safeguard, change_policy: Aditi approves. Stops the family prior collapsing to zero variance}
+  composite.edge.family_min_signals_for_prior: {basis: provisional, review: Fewer signals give an unstable prior}
+  composite.edge.delta_replace_min_signals: {basis: provisional, review: Signals needed before a family's own decay ratio replaces the literature value}
+  composite.edge.implementation_gap_factor: {basis: provisional, review: Extra variance for academic portfolio evidence that is not the tradable version (Q14)}
+
+  composite.eligibility.min_tier: {basis: safeguard, change_policy: Aditi approves. Governance gate}
+  composite.eligibility.capital_min_tier: {basis: safeguard, change_policy: Aditi approves. Governance gate}
+  composite.eligibility.min_prob_positive: {basis: provisional, review: "Weak alone (REVIEW E2, E3). Tier 3 and Tier 4 do most of the filtering"}
+  composite.eligibility.min_oos_days: {basis: provisional, review: One trading year. Not a statistical requirement}
+  composite.eligibility.min_events: {basis: provisional, review: Rule of thumb for event studies}
+  composite.eligibility.interval_level: {basis: provisional, review: 90% two-sided equals a one-sided 5% test (REVIEW E30)}
+  composite.eligibility.cost_multiplier: {basis: safeguard, change_policy: Aditi approves. Margin of safety on modeled costs}
+  composite.eligibility.bootstrap_block_days: {basis: provisional, review: Matches the 21-day alpha horizon}
+  composite.eligibility.bootstrap_resamples: {basis: provisional, review: Numerical precision only}
+  composite.eligibility.replication_significance: {basis: provisional, review: The conventional 5% level}
+
+  composite.promotion.shadow_min_trading_days: {basis: provisional, review: "63 trading days as the minimum (Q8). Strategies add trade-count and precision requirements"}
+  composite.promotion.default_min_shadow_trades: {basis: provisional, review: Default when a strategy declares none. Low-turnover strategies need their own value}
+  composite.promotion.default_max_se_to_expected_ratio: {basis: provisional, review: Shadow standard error no larger than the expected return. Strategies may be stricter}
+  composite.promotion.shadow_band_level: {basis: provisional, review: Width of the pre-registered band for realized shadow returns}
+  composite.promotion.max_tracking_error_annual: {basis: provisional, review: Allowed gap between the tradable version and its research record}
+  composite.promotion.shadow_min_turnover: {basis: provisional, review: "Smallest rebalance counted as a shadow trade. Check against the strategy's measured turnover"}
+
+  composite.monitoring.min_observation_days: {basis: provisional, review: Below this the deterioration test is not run}
+  composite.monitoring.review_window_days: {basis: provisional, review: Rolling window for the deterioration test. Strategies may declare their own (Q6)}
+  composite.monitoring.alert_probability: {basis: provisional, review: Predictive tail probability that opens a review. Not a universal test (Q6)}
+
+  composite.weights.cov_window_days: {basis: provisional, review: Three trading years}
+  composite.weights.cov_min_days: {basis: provisional, review: One trading year}
+  composite.weights.hrp_min_families: {basis: provisional, review: HRP needs at least three clusters to be meaningful}
+  composite.weights.signal_cap: {basis: safeguard, change_policy: Aditi approves. Concentration limit}
+  composite.weights.family_cap: {basis: safeguard, change_policy: Aditi approves. Concentration limit}
+  composite.weights.max_monthly_relative_change: {basis: safeguard, change_policy: Aditi approves. Limits weight churn}
+  composite.weights.max_monthly_absolute_change_floor: {basis: safeguard, change_policy: Aditi approves. Limits weight churn}
+  composite.weights.new_signal_initial_weight_max: {basis: safeguard, change_policy: Aditi approves. Limits a new signal's first weight}
+  composite.weights.duplicate_correlation_threshold: {basis: provisional, review: Above this two signals are treated as one}
+
+  composite.alpha.ic_horizon_days: {basis: provisional, review: One trading month}
+  composite.alpha.ic_shrink_days: {basis: provisional, review: Shrinks IC by half at one year of evidence}
+  composite.alpha.alpha_clip_sigmas: {basis: safeguard, change_policy: Aditi approves. Limits the effect of one extreme score}
+  composite.alpha.calibration_slope_min: {basis: provisional, review: Wide band for a noisy slope estimate}
+  composite.alpha.calibration_slope_max: {basis: provisional, review: Wide band for a noisy slope estimate}
+  composite.alpha.calibration_min_t: {basis: provisional, review: Conventional significance on overlap-corrected IC}
+
+  composite.optimizer.n_factors: {basis: provisional, review: Number of principal components in the risk model}
+  composite.optimizer.cov_window_days: {basis: provisional, review: One trading year}
+  composite.optimizer.impact_kappa: {basis: provisional, review: "Consistent with an order-unity square-root prefactor (Toth et al. 2011). Calibrate from measured slippage"}
+  composite.optimizer.impact_kappa_floor: {basis: safeguard, change_policy: Aditi approves. Paper fills contain no impact and cannot lower it (REVIEW E17)}
+  composite.optimizer.vol_target_annual: {basis: safeguard, change_policy: Aditi approves. Upper bound on book volatility}
+  composite.optimizer.sector_cap: {basis: safeguard, change_policy: Aditi approves. Concentration limit. Unknown sectors share one bucket}
+  composite.optimizer.no_trade_band: {basis: provisional, review: Skips trades too small to be worth their cost}
+  composite.optimizer.lambda_bisection_iterations: {basis: provisional, review: Numerical setting}
+  composite.optimizer.lambda_min: {basis: provisional, review: Numerical setting}
+  composite.optimizer.lambda_max: {basis: provisional, review: Numerical setting}
+  composite.optimizer.specific_var_shrink: {basis: provisional, review: Shrinks noisy specific variances halfway to the median}
+  composite.optimizer.min_history_days: {basis: provisional, review: Below this a name gets average loadings}
+  composite.optimizer.alpha_horizon_days: {basis: provisional, review: One trading month}
+
+  risk.hard_limits.max_position_pct_equity: {basis: safeguard, change_policy: "Aditi only. Tightening applies now. Loosening waits risk.loosening_delay_hours and asks again"}
+  clustering.lookback_days: {basis: provisional, review: "One year of daily returns, from the Q7 assumption. Check stability with shorter and longer windows"}
+  clustering.min_observations: {basis: provisional, review: Names with fewer days are left out of the clustering and blocked while clusters are stable}
+  clustering.max_distance: {basis: provisional, review: "Cut height for average linkage. Compare cluster counts and stability across cuts once real data exists"}
+  clustering.min_stability: {basis: provisional, review: "Adjusted Rand index below which a run counts as unstable. No published threshold applies, so this is a starting value"}
+  clustering.refresh_days: {basis: provisional, review: Monthly refresh from decision Q7}
+  risk.hard_limits.max_cluster_pct_equity: {basis: safeguard, change_policy: "Aditi only. Tightening applies now. Loosening waits risk.loosening_delay_hours and asks again"}
+  risk.hard_limits.max_order_pct_adv20: {basis: safeguard, change_policy: "Aditi only. Tightening applies now. Loosening waits risk.loosening_delay_hours and asks again"}
+  risk.hard_limits.max_spread_pct: {basis: safeguard, change_policy: "Aditi only. Tightening applies now. Loosening waits risk.loosening_delay_hours and asks again"}
+  risk.hard_limits.daily_loss_stop_pct_equity: {basis: safeguard, change_policy: "Aditi only. Tightening applies now. Loosening waits risk.loosening_delay_hours and asks again"}
+  risk.hard_limits.max_quote_age_seconds: {basis: safeguard, change_policy: "Aditi only. Tightening applies now. Loosening waits risk.loosening_delay_hours and asks again"}
+  risk.hard_limits.max_short_position_pct_equity: {basis: safeguard, change_policy: "Aditi only. Tightening applies now. Loosening waits risk.loosening_delay_hours and asks again"}
+  risk.hard_limits.max_short_exposure_pct_equity: {basis: safeguard, change_policy: "Aditi only. Tightening applies now. Loosening waits risk.loosening_delay_hours and asks again"}
+  risk.hard_limits.max_gross_exposure_pct_equity: {basis: safeguard, change_policy: "Aditi only. Tightening applies now. Loosening waits risk.loosening_delay_hours and asks again"}
+  risk.hard_limits.execution_grade_feeds: {basis: safeguard, change_policy: "Aditi only. Delayed consolidated data may never be added (Q4)"}
+  risk.loosening_delay_hours: {basis: safeguard, change_policy: Aditi only}
+
+  intraday.tick_seconds: {basis: provisional, review: "Strategies are checked once a minute. Neither strategy acts more often than its own schedule"}
+  intraday.proposal_ttl_minutes: {basis: safeguard, change_policy: "Aditi approves. An unapproved intraday order never runs late"}
+  intraday.premarket_start_local: {basis: external_fact, source: "Alpaca extended hours trading, pre-market 04:00 to 09:30 New York time", as_of: "2026-12-06"}
+  intraday.afterhours_minutes_after_close: {basis: external_fact, source: "Alpaca extended hours trading, after-hours until 20:00, or 17:00 after a 13:00 early close", as_of: "2026-12-06"}
+  intraday.pdt_min_equity_usd: {basis: external_fact, source: "FINRA Rule 4210 pattern day trader rule. FINRA has proposed changes, check the current rule", as_of: "2026-12-06"}
+  intraday.pdt_max_day_trades_5d: {basis: external_fact, source: "FINRA Rule 4210: four or more day trades in five business days makes a pattern day trader", as_of: "2026-12-06"}
+  intraday.momentum.enabled: {basis: provisional, review: "Aditi chose continuous trading on 2026-12-06. Runs in the simulator only until it earns a tier"}
+  intraday.momentum.symbol: {basis: provisional, review: "The paper tests SPY. The most traded ETF, so IEX quotes are tight"}
+  intraday.momentum.signal_minutes_after_open: {basis: provisional, review: "Gao et al. 2018 use the first half hour"}
+  intraday.momentum.entry_minutes_before_close: {basis: provisional, review: "Gao et al. 2018 predict the last half hour"}
+  intraday.momentum.exit_minutes_before_close: {basis: provisional, review: "Limit orders only, so the exit leaves a few minutes before the close for a fill"}
+  intraday.momentum.target_weight: {basis: provisional, review: "Must stay under the hard position limit"}
+  intraday.momentum.backtest_cost_bps_round_trip: {basis: provisional, review: "SPY's quoted spread is about 1 bp. Doubled for slippage. Recheck against recorded fills"}
+  intraday.momentum.allow_short: {basis: safeguard, change_policy: "Aditi approves. Long only until the strategy has a record"}
+  intraday.crypto_trend.enabled: {basis: provisional, review: "Aditi chose continuous trading on 2026-12-06. Crypto practice account only"}
+  intraday.crypto_trend.symbols: {basis: provisional, review: "The two most liquid pairs on Alpaca"}
+  intraday.crypto_trend.lookback_days: {basis: provisional, review: "Liu and Tsyvinski 2021 find one-week time-series momentum"}
+  intraday.crypto_trend.check_every_minutes: {basis: provisional, review: "The signal is weekly, so hourly checks are enough"}
+  intraday.crypto_trend.target_weight: {basis: provisional, review: "Must stay under the crypto position limit"}
+  intraday.crypto_trend.rebalance_band: {basis: provisional, review: "Stops small rebalances that only pay fees"}
+  execution.mode: {basis: safeguard, change_policy: "Aditi approves. Restart the website and scheduler after a change", review: "The one mode setting. The website, scheduler and jobs all read it. Auto simulation since 2026-12-10 (D-186): simulator orders run without approval, inside the risk limits. Broker paper modes need the read-only account check first"}
+  execution.live_trading_enabled: {basis: safeguard, change_policy: Must stay false. The loader rejects any other value}
+  execution.simulator_starting_equity_usd: {basis: provisional, review: Paper account size}
+  execution.order_type: {basis: safeguard, change_policy: "Aditi approves. Limit orders only (Q4)"}
+  execution.limit_offset_fraction: {basis: provisional, review: "How far past the touch a limit is placed, as a share of the spread. Tune from measured fills (Q4)"}
+  execution.risk_service_url: {basis: safeguard, change_policy: "Aditi approves. Must point at the separate risk service, which fails closed when unreachable"}
+
+  sources.alpaca.trading_base_url: {basis: safeguard, change_policy: Paper host only. The loader rejects any other value}
+  sources.alpaca.data_base_url: {basis: external_fact, source: "Alpaca market data API, https://docs.alpaca.markets/docs/about-market-data-api", as_of: "2026-11-17"}
+  sources.alpaca.bars_feed: {basis: provisional, review: Consolidated history for end-of-day bars. IEX if SIP access changes}
+  sources.alpaca.sip_delay_minutes: {basis: external_fact, source: "Alpaca free plan: historical SIP data must end at least 15 minutes in the past, https://docs.alpaca.markets/docs/market-data-faq", as_of: "2026-11-17"}
+  sources.alpaca.adjustment: {basis: safeguard, change_policy: Aditi approves. Raw bars plus stored corporate actions keep adjustments reproducible}
+  sources.alpaca.max_requests_per_minute: {basis: safeguard, change_policy: "Aditi approves. Alpaca's Basic plan allows 200 historical requests a minute (docs.alpaca.markets about-market-data-api, read 2026-11-28)"}
+  sources.alpaca.history_start: {basis: external_fact, source: "Alpaca free plan consolidated daily history begins in 2016 (docs.alpaca.markets historical stock data). First trading day 2016-01-04", as_of: "2026-12-05"}
+  sources.alpaca.backfill_symbols_per_chunk: {basis: provisional, review: Memory per chunk is about this many symbols times 252 bars. Revisit on a small server}
+  sources.alpaca.max_url_length: {basis: provisional, review: "Alpaca does not document a URL limit. A 414 appeared on 2026-11-28 with one URL holding every symbol. Revisit if a 414 recurs"}
+  sources.alpaca.page_token_reserve: {basis: provisional, review: Room for a page token in each URL. Revisit if a token near this length is seen}
+  sources.alpaca.symbols_per_request: {basis: provisional, review: Batch size for bar requests}
+  sources.alpaca.request_timeout_seconds: {basis: provisional, review: Network setting}
+  sources.alpaca.max_retries: {basis: provisional, review: Network setting}
+  sources.recorder.db_lock_wait_seconds: {basis: provisional, review: "Writes are held for seconds now that fetching happens before writing. Revisit if waits time out"}
+  sources.recorder.backup_keep: {basis: provisional, review: Revisit with disk space on the server and how far back a restore is ever needed}
+  sources.recorder.coverage_lookback_sessions: {basis: provisional, review: Revisit with measured gaps between trades for thinly traded listings}
+  sources.recorder.repair_max_attempts: {basis: provisional, review: Revisit with how often a second request finds a bar the first missed}
+  sources.recorder.repair_window_sessions: {basis: provisional, review: Revisit with how late missing bars appear at the source}
+  sources.recorder.run_time_local: {basis: provisional, review: After the close plus the SIP delay and before the 16:30 decision}
+  sources.recorder.close_time_local: {basis: external_fact, source: "Regular US equity session close. Early closes end sooner, so this is conservative for first_usable_at", as_of: "2026-11-24"}
+  sources.recorder.heartbeat_max_age_hours: {basis: provisional, review: Age after which the local fallback runs the job}
+  sources.recorder.running_max_minutes: {basis: provisional, review: "How long a price collection may show as in progress. A catch-up of several sessions takes minutes, so three hours means it stopped"}
+  sources.recorder.website_db_wait_seconds: {basis: provisional, review: "Jobs hold the database only for short writes, so a two second wait lets most website reads through"}
+  sources.recorder.catch_up_check_minutes: {basis: provisional, review: "How soon missing price sessions are collected after a missed slot. The check reads one small table"}
+
+  models.ts_momentum.lookback_days: {basis: provisional, review: "Twelve months, the usual time-series momentum lookback (Moskowitz, Ooi and Pedersen 2012). The exact value is a starting point"}
+  models.ts_momentum.skip_days: {basis: provisional, review: Skips the most recent month to avoid short-term reversal}
+  models.ts_momentum.clip: {basis: safeguard, change_policy: Aditi approves. Limits the effect of one extreme score}
+
+  sizing.target_weight_per_name: {basis: provisional, review: Phase 1 sizing for a single model. Replaced by the Composite optimizer}
+  sizing.max_names: {basis: provisional, review: Phase 1 sizing for a single model}
+  sizing.max_short_names: {basis: provisional, review: "Starting cap on short candidates. Revisit with measured borrow availability and short-side results"}
+  sizing.min_trade_value_usd: {basis: provisional, review: Skips trades too small to matter}
+
+  sources.sec.max_issuers_per_run: {basis: provisional, review: "Two requests per issuer at the 10 per second fair-access limit. Revisit with the size of the recorded universe"}
+  sources.sec.data_base_url: {basis: external_fact, source: "SEC EDGAR APIs, https://www.sec.gov/search-filings/edgar-application-programming-interfaces", as_of: "2026-11-24"}
+  sources.sec.tickers_url: {basis: external_fact, source: SEC company ticker file, as_of: "2026-11-24"}
+  sources.sec.archives_base_url: {basis: external_fact, source: SEC EDGAR archive paths, as_of: "2026-11-24"}
+  sources.sec.max_requests_per_second: {basis: external_fact, source: "SEC fair access, https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data", as_of: "2026-11-17"}
+  sources.sec.user_agent_env: {basis: safeguard, change_policy: Contact details stay in the environment and never enter the repository}
+  sources.sec.filed_date_fallback_time_local: {basis: external_fact, source: "EDGAR filing-date cutoff of 17:30 ET. Checked on 2026-11-24 that acceptanceDateTime in the submissions API is UTC (index page 18:30:21 ET, API 23:30:21Z)", as_of: "2026-11-24"}
+  sources.sec.managers_13f: {basis: provisional, review: "Managers chosen by Aditi for research. A 13F is delayed and incomplete, so a listing is not an endorsement"}
+  sources.sec.concepts: {basis: provisional, review: XBRL concepts collected for the scorecard and fundamental factors. Extend per signal}
+  sources.fred.base_url: {basis: external_fact, source: "FRED API documentation, https://fred.stlouisfed.org/docs/api/fred/series_observations.html", as_of: "2026-11-24"}
+  sources.fred.api_key_env: {basis: safeguard, change_policy: The key stays in the environment and never enters the repository}
+  sources.fred.max_vintage_dates: {basis: external_fact, source: "FRED API error text for series/observations: maximum number of vintage dates allowed for this file type (2000), JSON", as_of: "2026-12-10"}
+  sources.fred.release_time_local: {basis: safeguard, change_policy: "Aditi approves an earlier time. Release dates carry no time, so this stays after most US releases"}
+  sources.fred.series: {basis: provisional, review: "Starting macro set. Add a series after checking its copyright on its FRED page"}
+  sources.trials.base_url: {basis: external_fact, source: "ClinicalTrials.gov OpenAPI description, https://clinicaltrials.gov/api/oas/v2, version 2.0.5", as_of: "2026-11-24"}
+  sources.trials.page_size: {basis: external_fact, source: "ClinicalTrials.gov OpenAPI description: page size above 1,000 is coerced down to 1,000", as_of: "2026-11-24"}
+  sources.trials.license: {basis: safeguard, change_policy: Aditi changes it only after reading the ClinicalTrials.gov terms}
+
+  research.lab_holdout_fraction: {basis: provisional, review: "A common holdout share. Longer histories can hold out more"}
+  research.inbox.auto_fetch_hosts: {basis: safeguard, change_policy: "Aditi adds a host only after reading its terms of use and robots rules"}
+  research.inbox.summary_max_chars: {basis: safeguard, change_policy: "Aditi approves. Keeps summaries short so captured content is never copied in full"}
+  research.inbox.max_file_bytes: {basis: safeguard, change_policy: Aditi approves}
+  research.reproduction.min_fraction_of_paper: {basis: provisional, review: "Spec decision criteria for reproductions. At least half the published effect"}
+  research.reproduction.interval_z: {basis: provisional, review: Width of the paper's reported interval used by the reproduction rule}
+  research.monthly_hac_lag: {basis: provisional, review: Newey-West lag for monthly returns}
+  research.osap_release: {basis: external_fact, source: "Open Source Asset Pricing data release, https://www.openassetpricing.com", as_of: "2026-11-24"}
+  research.default_half_spread: {basis: provisional, review: Replace with measured spreads from recorded quotes once enough exist}
+  composite.research_portfolio.max_gross_leverage: {basis: safeguard, change_policy: "Aditi approves. Stops volatility scaling from levering without limit when measured volatility is near zero"}
+
+  news.feeds: {basis: provisional, review: Official public feeds only. Add a feed only after reading its terms}
+  news.cluster_similarity: {basis: provisional, review: Title word overlap above which two items are the same story}
+  news.cluster_window_hours: {basis: provisional, review: How far apart two items can be and still be the same story}
+  news.live_view_hours: {basis: provisional, review: "Spec NEWS LIVE view length"}
+  news.recent_view_days: {basis: provisional, review: "Spec RECENT view length"}
+  news.max_summary_chars: {basis: safeguard, change_policy: Keeps stored text to summaries. Full articles are never stored}
+  news.poll_minutes: {basis: provisional, review: "How quickly a new government press release shows. SEC and the Federal Reserve post a few items a day, so 5 minutes is well inside SEC's fair access limit"}
+
+  research.criteria.new_factor_min_t: {basis: empirical, source: "Harvey, Liu and Zhu (2016), RFS 29(1): a newly discovered cross-sectional factor should clear a t-ratio of about 3.0. Applies to that case only"}
+  research.criteria.fdr_level: {basis: provisional, review: Conventional false discovery rate level}
+  research.criteria.forecast_significance: {basis: provisional, review: One-sided level for forecast comparisons}
+  research.criteria.forecast_subperiods: {basis: provisional, review: Number of subperiods a forecast must hold in}
+  research.criteria.forecast_min_subperiods_passed: {basis: provisional, review: Subperiods that must show an improvement}
+  research.criteria.event_significance: {basis: provisional, review: Level for abnormal-return intervals in event studies}
+  research.criteria.practitioner_min_claims: {basis: provisional, review: "Spec judgment call: 30 scored claims before a practitioner domain becomes a signal. With 30 binary claims a 50% baseline is only excluded near a 68% hit rate"}
+  research.criteria.practitioner_interval_level: {basis: provisional, review: Interval used to show a practitioner beats the baseline}
+  research.criteria.novelty_similarity: {basis: provisional, review: Definition overlap above which a new claim is linked to an existing signal instead of tested as new}
+
+  markets.us_exchanges: {basis: safeguard, change_policy: "Aditi approves. Only these venues can hold direct instruments"}
+  markets.sessions_utc.asia_pacific: {basis: provisional, review: "After the Asia-Pacific close. Global factor files update rarely, so the time matters little"}
+  markets.sessions_utc.europe: {basis: provisional, review: "After the FRED H.10 release window. Revisit if rates arrive later"}
+  markets.sessions_utc.overnight_review: {basis: provisional, review: "After the US jobs, before Asia opens"}
+  teaching.review_intervals_days: {basis: provisional, review: "A common Leitner ladder. Adjust from Aditi's measured recall"}
+  teaching.crises: {basis: provisional, review: "Episode windows chosen around well-known market dates. Check each against index data once licensed data covers it"}
+
+  assets.options.feed: {basis: external_fact, source: "Alpaca market data plans: Basic (free) gets the Indicative Pricing Feed for options, OPRA needs Algo Trader Plus (https://docs.alpaca.markets/docs/about-market-data-api)", as_of: "2026-11-28"}
+  assets.options.history_start: {basis: external_fact, source: "https://docs.alpaca.markets/docs/historical-option-data: historical option data since February 2024", as_of: "2026-11-28"}
+  assets.options.history_end_delay_minutes: {basis: external_fact, source: "https://docs.alpaca.markets/docs/about-market-data-api: Basic historical access excludes the latest 15 minutes", as_of: "2026-11-28"}
+  assets.options.contract_multiplier: {basis: external_fact, source: "https://docs.alpaca.markets/reference/get-options-contracts: multiplier is always 100 for standard contracts", as_of: "2026-11-28"}
+  assets.options.auto_exercise_threshold_usd: {basis: external_fact, source: "https://docs.alpaca.markets/docs/options-trading: contracts in the money by at least 0.01 are exercised at expiry without an instruction", as_of: "2026-11-28"}
+  assets.options.expiry_day_cutoff_local: {basis: external_fact, source: "https://docs.alpaca.markets/docs/options-trading-overview: no new opening orders from 3:30 pm on expiry day", as_of: "2026-11-28"}
+  assets.options.risk.max_premium_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+  assets.options.risk.max_total_premium_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+  assets.options.risk.max_loss_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+  assets.options.risk.min_days_to_expiry: {basis: provisional, review: Revisit with measured assignment and pin risk in the options simulator}
+  assets.options.risk.max_spread_pct_of_mid: {basis: provisional, review: "Indicative quotes are not executable. Revisit only with measured fills, which the free plan cannot give"}
+  assets.options.risk.min_open_interest: {basis: provisional, review: Revisit with measured spreads by open interest bucket}
+  assets.options.risk.allow_uncovered_short_calls: {basis: safeguard, change_policy: Aditi approves. Unlimited loss}
+  assets.options.risk.allow_uncovered_short_puts: {basis: safeguard, change_policy: Aditi approves}
+  assets.options.risk.require_cash_for_early_assignment: {basis: safeguard, change_policy: "Aditi approves. Nothing is borrowed to trade, and early assignment happens without notice"}
+
+  assets.crypto.location: {basis: provisional, review: "Alpaca US book. Compare with the Kraken locations once Kraken's terms are confirmed"}
+  assets.crypto.symbols: {basis: provisional, review: Research list. Revisit with measured spreads and depth per pair}
+  assets.crypto.history_start: {basis: external_fact, source: "Live read of BTC/USD daily bars from data.alpaca.markets v1beta3, first bar 2021-01-01", as_of: "2026-11-28"}
+  assets.crypto.day_boundary_utc: {basis: external_fact, source: "Live read: Alpaca daily crypto bars are stamped 00:00 UTC", as_of: "2026-11-28"}
+  assets.crypto.fee_tiers: {basis: external_fact, source: "https://docs.alpaca.markets/docs/crypto-trading fee table, maker and taker bps by 30-day volume", as_of: "2026-11-28"}
+  assets.crypto.max_order_notional_usd: {basis: external_fact, source: "https://docs.alpaca.markets/docs/crypto-trading: an order must not exceed 200k USD notional", as_of: "2026-11-28"}
+  assets.crypto.risk.max_position_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+  assets.crypto.risk.max_total_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+  assets.crypto.risk.max_spread_bps: {basis: provisional, review: Revisit with measured spreads on the Alpaca book}
+  assets.crypto.risk.min_book_depth_usd: {basis: provisional, review: Revisit with measured depth on the Alpaca book}
+  assets.crypto.risk.max_book_age_seconds: {basis: safeguard, change_policy: "Aditi approves. Matches the stock quote age limit"}
+  assets.crypto.risk.max_clock_skew_seconds: {basis: safeguard, change_policy: Aditi approves. A book stamped further in the future than this is refused}
+
+  assets.forex.practice_rest_url: {basis: external_fact, source: "https://developer.oanda.com/rest-live-v20/development-guide/ API URLs table, fxTrade Practice", as_of: "2026-11-28"}
+  assets.forex.instruments: {basis: provisional, review: Major pairs only. Revisit with measured practice spreads}
+  assets.forex.granularity: {basis: provisional, review: Daily first. Intraday only after daily research is checked}
+  assets.forex.daily_alignment_hour: {basis: external_fact, source: "https://developer.oanda.com/rest-live-v20/pricing-ep/ candles dailyAlignment default 17", as_of: "2026-11-28"}
+  assets.forex.alignment_timezone: {basis: external_fact, source: "https://developer.oanda.com/rest-live-v20/pricing-ep/ candles alignmentTimezone default America/New_York", as_of: "2026-11-28"}
+  assets.forex.max_candles_per_request: {basis: external_fact, source: "https://developer.oanda.com/rest-live-v20/pricing-ep/ candles count maximum 5000", as_of: "2026-11-28"}
+  assets.forex.risk.max_notional_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+  assets.forex.risk.max_gross_leverage: {basis: safeguard, change_policy: Aditi approves. Nothing is borrowed to trade}
+  assets.forex.risk.max_spread_pips: {basis: provisional, review: Revisit with measured OANDA practice spreads by hour}
+
+  assets.futures.cot_release_weekday_offset_days: {basis: external_fact, source: "https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm: published Friday using the preceding Tuesday's data", as_of: "2026-11-28"}
+  assets.futures.cot_release_time_local: {basis: external_fact, source: "https://www.cftc.gov/MarketReports/CommitmentsofTraders/ReleaseSchedule/index.htm: released at 3:30 p.m. Eastern", as_of: "2026-11-28"}
+  assets.futures.cot_conservative_usable_days: {basis: safeguard, change_policy: "Aditi approves. Holidays delay a release by one or two days, so history counts from the following Monday"}
+  assets.futures.cot_percentile_window_weeks: {basis: provisional, review: Three years of weekly reports. Any test of positioning varies it and counts each variant}
+  assets.futures.roll_business_days_before_last_trade: {basis: provisional, review: Revisit with open interest migration once settlement data is available}
+  assets.futures.continuous_method: {basis: provisional, review: Back-adjusted series keep returns right and levels wrong. Ratio adjustment is the alternative}
+  assets.futures.risk.max_margin_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+  assets.futures.risk.max_notional_pct_equity: {basis: safeguard, change_policy: Aditi approves}
+
+  analytics.min_days_for_ratios: {basis: provisional, review: "About one trading month. Below it a Sharpe or Sortino ratio is mostly noise"}
+  analytics.min_days_for_regression: {basis: provisional, review: "About three trading months for alpha and factor loadings"}
+  analytics.min_days_for_regimes: {basis: provisional, review: "Three trading months, so each of the three volatility regimes has about 21 days"}
+  analytics.tail_level: {basis: provisional, review: "A common one-day confidence for historical VaR and expected shortfall"}
+  analytics.regime_vol_window_days: {basis: provisional, review: "One trading month of benchmark returns behind each day's regime"}
+  analytics.benchmark_symbol: {basis: provisional, review: "Broad US equity ETF, the spec's benchmark family"}
+  analytics.hac_lag_days: {basis: provisional, review: "One trading week of autocorrelation in daily returns"}
+  analytics.overfitting.min_trials_with_sharpe: {basis: provisional, review: "Fewest trials for a usable estimate of how Sharpe ratios vary across trials"}
+  analytics.overfitting.cscv_blocks: {basis: provisional, review: "Bailey, Borwein, Lopez de Prado and Zhu (2014) use 16 blocks"}
+  analytics.factors.base_url: {basis: external_fact, source: "Kenneth French data library, https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html", as_of: "2026-12-08"}
+  analytics.factors.files: {basis: external_fact, source: "File names on the Kenneth French data library page", as_of: "2026-12-08"}
+  analytics.factors.license: {basis: external_fact, source: "Copyright notice in each file, no license text. config/licenses.yaml", as_of: "2026-12-08"}
+  analytics.factors.refresh_after_days: {basis: provisional, review: "The library updates monthly. A weekly check finds a new file within a week"}
+  analytics.volatility.window_days: {basis: provisional, review: "One trading month for the plain trailing baseline and the range estimators"}
+  analytics.volatility.ewma_lambda: {basis: provisional, review: "RiskMetrics (1996) value for daily data. The forecast comparison shows whether it suits each asset"}
+  analytics.volatility.fit_days: {basis: provisional, review: "About four years of daily data for each GARCH and HAR fit"}
+  analytics.volatility.min_fit_days: {basis: provisional, review: "About one year before the first GARCH or HAR forecast"}
+  analytics.volatility.refit_days: {basis: provisional, review: "Monthly refits. Parameters move slowly, and each fit uses only data up to its date"}
+  analytics.volatility.min_eval_days: {basis: provisional, review: "About one year of forecasts before a comparison is shown"}
+  analytics.volatility.test_level: {basis: provisional, review: "Two-sided level for the Diebold-Mariano comparison against the baseline"}
+  analytics.volatility.targeting.target_annual: {basis: provisional, review: "The spec's 10% research volatility"}
+  analytics.volatility.targeting.max_leverage: {basis: provisional, review: "No borrowing in the study by default. Moreira and Muir (2017) allow leverage, which needs financing"}
+  analytics.volatility.targeting.rebalance_band: {basis: provisional, review: "Trade only when the target weight moves by more than 0.10, to limit turnover"}
+  analytics.volatility.targeting.financing_rate_annual: {basis: provisional, review: "Cost of any borrowed part of the position. Used only when max_leverage is above 1"}
+  sources.treasury.csv_url: {basis: external_fact, source: "Daily Treasury Par Yield Curve Rates CSV link on home.treasury.gov", as_of: "2026-12-09"}
+  sources.treasury.publish_time_local: {basis: external_fact, source: "Treasury Yield Curve Methodology: usually available by 6:00 PM Eastern Time each trading day", as_of: "2026-12-09"}
+  sources.treasury.usable_time_local: {basis: safeguard, change_policy: "Aditi approves. Two hours after the usual posting time, because Treasury says usually"}
+  sources.treasury.history_start_year: {basis: provisional, review: "The first year of the yearly CSV files. The 1-month yield starts in 2001"}
+  sources.treasury.request_pause_seconds: {basis: provisional, review: "A pause between yearly files so the backfill stays light on the site"}
+  sources.treasury.license: {basis: external_fact, source: "config/licenses.yaml us_treasury", as_of: "2026-12-09"}
+  analytics.yield_curve.lambda_per_month: {basis: provisional, review: "Diebold and Li (2006): curvature loading peaks at 30 months. A fitted lambda is the alternative"}
+  analytics.yield_curve.min_maturities: {basis: provisional, review: "Fewest maturities for a three-factor fit with some redundancy. Early years have 6 to 11"}
+  analytics.yield_curve.history_years: {basis: provisional, review: "Years of daily factors sent to the screen"}
+  analytics.regimes.states: {basis: provisional, review: "Two states, calm and turbulent. More states fit better in sample and are harder to keep apart out of sample"}
+  analytics.regimes.fit_days: {basis: provisional, review: "About eight years per fit, so each fit holds several calm and turbulent spells"}
+  analytics.regimes.min_fit_days: {basis: provisional, review: "About two years before the first fit"}
+  analytics.regimes.refit_days: {basis: provisional, review: "Quarterly refits. State parameters move slowly, and each fit uses only data up to its date. Monthly refits took about 10 seconds per study"}
+  analytics.regimes.max_iterations: {basis: provisional, review: "Upper bound on fitting steps. Fits usually settle well before it"}
+  analytics.regimes.tolerance: {basis: provisional, review: "Stop fitting when the log-likelihood gains less than this"}
+  analytics.regimes.turbulent_probability: {basis: provisional, review: "A day counts as turbulent when the model gives that state more than even odds"}
+  analytics.regimes.min_eval_days: {basis: provisional, review: "About one year of out-of-sample days before results are shown"}
+  analytics.regimes.min_state_volatility_ratio: {basis: provisional, review: "No state may have a volatility below a quarter of the window's. Without a floor a state can collapse onto a few quiet days"}
+  analytics.regimes.min_state_share: {basis: provisional, review: "Each state must hold at least 5% of the fitted days, or the fit is reported as not finding distinct states"}
+  analytics.regimes.min_volatility_ratio: {basis: provisional, review: "The most turbulent state must swing at least 1.5 times as much as the calmest. Below that the states are not distinct. SPY fits usually give 2.5 to 3.5"}
+  analytics.regimes.min_expected_days: {basis: provisional, review: "A regime must last: each state's expected spell must be at least 5 days. A state left at once is a fat tail of one distribution, not a regime"}

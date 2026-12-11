@@ -1,0 +1,17 @@
+[Unit]
+Description=CandleIsGreen risk service (paper and simulation only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@DIR@
+EnvironmentFile=/etc/candleisgreen/candleisgreen.env
+ExecStart=@DIR@/.venv/bin/python -m candleisgreen.risk.service --port 8765 --state-dir @DIR@/var/live/risk
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
