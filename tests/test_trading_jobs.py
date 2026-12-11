@@ -169,3 +169,36 @@ def test_the_paper_check_without_keys_says_so(monkeypatch, capsys):
     monkeypatch.delenv("APCA_API_SECRET_KEY", raising=False)
     assert paper_check.main([]) == 2
     assert capsys.readouterr().err.startswith("Not run.")
+
+
+def test_a_missed_decision_is_made_up_as_of_its_own_decision_time(tmp_path):
+    env = env_for(tmp_path, "auto_simulation")
+    late = datetime(2026, 11, 20, 4, 54, tzinfo=UTC)          # 23:54 New York on 11-19, the 16:30 decision never ran
+    assert operations.missed_decision(late, tmp_path, env.cfg) == date(2026, 11, 19)
+    out = scheduler._decision_check(late, tmp_path, env.cfg, True)
+    assert out["ran"] and out["made_up"] == "2026-11-19"
+    assert (out["decision_date"], out["session_date"]) == ("2026-11-19", "2026-11-20")
+    from candleisgreen.journal import Journal
+    from candleisgreen.core.audit import AuditLog
+    j = Journal(tmp_path / "journal.sqlite", AuditLog(tmp_path / "audit.sqlite"), env.cfg.execution.simulator_starting_equity_usd, "test")
+    try:
+        assert [a for a, _ in j.equity_history()][-1].startswith("2026-11-19T21:30")   # recorded at 16:30 New York, not at 23:54
+    finally:
+        j.close()
+    assert operations.missed_decision(late, tmp_path, env.cfg) is None
+    assert scheduler._decision_check(late, tmp_path, env.cfg, True) == {"ran": False, "reason": "no missed decision"}
+
+
+def test_a_decision_is_made_up_only_while_its_orders_can_still_go_out(tmp_path):
+    env = env_for(tmp_path, "auto_simulation")
+    assert operations.missed_decision(datetime(2026, 11, 20, 14, 36, tzinfo=UTC), tmp_path, env.cfg) is None   # 09:36, window open
+    assert operations.missed_decision(datetime(2026, 11, 19, 20, 0, tzinfo=UTC), tmp_path, env.cfg) is None    # 15:00, not due yet
+    assert operations.missed_decision(datetime(2026, 11, 21, 17, 0, tzinfo=UTC), tmp_path, env.cfg) == date(2026, 11, 20)  # Saturday
+
+
+def test_the_missed_decision_check_runs_only_when_orders_are_scheduled(tmp_path):
+    from apscheduler.schedulers.background import BackgroundScheduler
+    for data_only, expected in ((False, True), (True, False)):
+        sched = BackgroundScheduler(timezone="UTC")
+        scheduler.add_jobs(sched, tmp_path, CFG, fake=True, data_only=data_only, refresh_now=False)
+        assert ("decision_check" in {j.id for j in sched.get_jobs()}) is expected

@@ -220,3 +220,16 @@ def test_home_never_reads_a_busy_price_database_as_no_data(tmp_path, monkeypatch
         fresh = TestClient(create_app(tmp_path, risk.base_url, env.cfg, clock=lambda: EXEC_NOW))
         d = fresh.get("/api/home").json()["data"]
         assert d["kind"] == "BUSY" and "writing prices" in d["note"]
+
+
+def test_home_lists_crypto_practice_holdings_with_the_stock_positions(tmp_path):
+    from candleisgreen.markets.crypto_ledger import CryptoPractice
+    from tests.test_crypto import BOOK, BOOK_NOW
+    env = build_env(tmp_path, "auto_simulation")
+    env.store.close()
+    api = TestClient(create_app(tmp_path, "http://127.0.0.1:9", env.cfg, clock=lambda: EXEC_NOW))
+    assert api.get("/api/home").json()["crypto_positions"] == []            # no practice account yet
+    practice = CryptoPractice(tmp_path / "crypto_practice.sqlite", env.cfg.assets.crypto, env.cfg.execution.simulator_starting_equity_usd)
+    assert practice.order("t-1", "buy", "BTC/USD", 500, BOOK, BOOK_NOW, {"BTC/USD": 60005})["status"] == "filled"
+    [row] = api.get("/api/home").json()["crypto_positions"]
+    assert row["symbol"] == "BTC/USD" and row["quantity"] > 0 and row["value"] == row["quantity"] * row["price"]

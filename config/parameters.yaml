@@ -156,6 +156,7 @@ parameters:
   execution.simulator_starting_equity_usd: {basis: provisional, review: Paper account size}
   execution.order_type: {basis: safeguard, change_policy: "Aditi approves. Limit orders only (Q4)"}
   execution.limit_offset_fraction: {basis: provisional, review: "How far past the touch a limit is placed, as a share of the spread. Tune from measured fills (Q4)"}
+  execution.missed_decision_check_minutes: {basis: provisional, review: "How soon a missed daily decision is made up. The decision still reads data as of its own decision time (D-189)"}
   execution.risk_service_url: {basis: safeguard, change_policy: "Aditi approves. Must point at the separate risk service, which fails closed when unreachable"}
 
   sources.alpaca.trading_base_url: {basis: safeguard, change_policy: Paper host only. The loader rejects any other value}

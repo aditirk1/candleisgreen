@@ -248,6 +248,30 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             "positions": acct["positions"], "alerts": alerts[:20],
         }
 
+    def crypto_positions() -> list[dict]:
+        """Holdings of the separate crypto practice account, valued at each coin's last practice fill."""
+        from ..markets.crypto import DUST
+        from ..markets.crypto_ledger import CryptoPractice
+        path = workdir / "crypto_practice.sqlite"
+        if not path.exists():
+            return []
+        practice = CryptoPractice(path, cfg.assets.crypto, cfg.execution.simulator_starting_equity_usd)
+        try:
+            _, holdings = practice.state()
+            last = {}
+            for f in practice.fills(200):
+                last.setdefault(f["symbol"], f)
+        finally:
+            practice.conn.close()
+        out = []
+        for sym, q in sorted(holdings.items()):
+            if abs(q) <= DUST:
+                continue
+            f = last.get(sym) or {}
+            price = f.get("price")
+            out.append({"symbol": sym, "quantity": q, "price": price, "value": q * price if price else None, "price_time": f.get("time")})
+        return out
+
     @app.get("/api/home")
     def home():
         """Everything the Home screen needs, most important first. Additive: /api/overview is unchanged."""
@@ -340,6 +364,7 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             "performance": [{"time": t, "value": v} for t, v in hist],
             "needs_attention": attention, "system_health": health,
             "positions": acct["positions"],
+            "crypto_positions": crypto_positions(),
             # True when the running scheduler collects data only (make live), so no decision will run.
             "decisions_off": st["scheduler"].get("data_only") is True,
         }

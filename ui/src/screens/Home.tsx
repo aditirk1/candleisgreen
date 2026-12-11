@@ -18,6 +18,7 @@ type Home = {
   decisions_off?: boolean;
   system_health: { part: string; status: string; detail: string }[];
   positions: Position[];
+  crypto_positions?: { symbol: string; quantity: number; price: number | null; value: number | null; price_time: string | null }[];
 };
 type Story = { cluster_id: string; headline: string; first_usable_at: string; story_time?: string; tickers: string[]; category: { label: string } | null; rank: { materiality: string; score: number } };
 type Opp = { proposal_id: string; symbol: string; side: string; quantity: number; signal_strength: number | null; status: string; direction?: string };
@@ -34,7 +35,8 @@ export function HomeScreen({ tick, onGo }: { tick: number; onGo: (screen: string
   const [watch, setWatch] = useState<Watch[]>([]);
   useEffect(() => {
     getJSON<Home>("/api/home").then(setH).catch((e) => setErr(String(e)));
-    getJSON<{ clusters: Story[] }>("/api/news?view=recent").then((d) => setStories(d.clusters.filter((c) => c.rank?.materiality === "MATERIAL").slice(0, 3))).catch(() => setStories([]));
+    getJSON<{ clusters: Story[] }>("/api/news?view=recent").then((d) => setStories(d.clusters.filter((c) => c.rank?.materiality === "MATERIAL")
+      .sort((a, b) => (b.story_time ?? b.first_usable_at).localeCompare(a.story_time ?? a.first_usable_at)).slice(0, 3))).catch(() => setStories([]));
     getJSON<{ session_date: string | null; rows: Opp[] }>("/api/opportunities").then(setOpps).catch(() => setOpps(null));
     let list: string[] = [];
     try { list = JSON.parse(load("watchlist") ?? "[]"); } catch { list = []; }
@@ -107,11 +109,14 @@ export function HomeScreen({ tick, onGo }: { tick: number; onGo: (screen: string
               </tbody></table>)}
         </section>
         <section className="panel"><h2>Positions</h2>
-          {h.positions.length === 0 ? <p className="muted">No positions.</p> : (
+          {h.positions.length === 0 && !(h.crypto_positions ?? []).length ? <p className="muted">No positions.</p> : (
             <table><thead><tr><th>Ticker</th><th className="num">Shares</th><th className="num">Value (USD)</th><th className="num">Weight (%)</th></tr></thead>
               <tbody>{h.positions.map((p) => (
                 <tr key={p.instrument_id} title={`Price source: ${vendorName(p.price_source)}`}><td><Ticker symbol={p.symbol} /></td><td className="num">{p.quantity}</td>
                   <td className="num">{usd(p.market_value)}</td><td className="num">{pct(p.weight)}</td></tr>))}
+                {(h.crypto_positions ?? []).map((c) => (
+                  <tr key={c.symbol} title={c.price_time ? `Valued at the last practice fill, ${timeET(c.price_time)}` : "No fill price recorded"}><td>{c.symbol}, crypto practice</td>
+                    <td className="num">{c.quantity.toFixed(6)}</td><td className="num">{c.value === null ? "NOT AVAILABLE" : usd(c.value)}</td><td className="num muted">Separate account</td></tr>))}
               </tbody></table>)}
         </section>
       </div>

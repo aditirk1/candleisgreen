@@ -167,10 +167,26 @@ def _news(now, workdir, cfg, fake):
     return rss.refresh(workdir, now, cfg, fake)
 
 
+_DECISION_LOCK = __import__("threading").Lock()
+
+
 def _decide(now, workdir, cfg, fake):
     from . import operations
 
-    return operations.decide(now, workdir, cfg, fake)
+    with _DECISION_LOCK:
+        return operations.decide(now, workdir, cfg, fake)
+
+
+def _decision_check(now, workdir, cfg, fake):
+    """Runs a daily decision that did not run on time, as of its own decision time (D-189)."""
+    from . import operations
+
+    with _DECISION_LOCK:
+        day = operations.missed_decision(now, workdir, cfg)
+        if day is None:
+            return {"ran": False, "reason": "no missed decision"}
+        out = operations.decide(now, workdir, cfg, fake, day=day)
+        return {**out, "made_up": day.isoformat()}
 
 
 def _execute(now, workdir, cfg, fake):
@@ -378,6 +394,12 @@ def add_jobs(sched, workdir: Path, cfg: AppConfig, fake: bool, data_only: bool, 
     sched.add_job(lambda: run_slot_jobs([("news", _news)], "news", datetime.now(UTC), workdir, cfg, fake),
                   "interval", minutes=cfg.news.poll_minutes, id="news_poll", coalesce=True, max_instances=1,
                   misfire_grace_time=int(cfg.news.poll_minutes * 60))
+    if not data_only:
+        # A decision missed while the computer was off or busy runs before the next order window.
+        every = cfg.execution.missed_decision_check_minutes
+        sched.add_job(lambda: run_slot_jobs([("decision_check", _decision_check)], "decision_check", datetime.now(UTC), workdir, cfg, fake),
+                      "interval", minutes=every, id="decision_check", coalesce=True, max_instances=1,
+                      misfire_grace_time=int(every * 60), next_run_time=now + timedelta(minutes=1))
     for name, seconds in continuous_jobs(cfg, data_only):
         sched.add_job(lambda: run_slot_jobs([("intraday", _intraday)], "continuous", datetime.now(UTC), workdir, cfg, fake),
                       "interval", seconds=seconds, id=name, coalesce=True, max_instances=1, misfire_grace_time=seconds)
@@ -393,6 +415,7 @@ def serve(workdir: Path, fake: bool, data_only: bool = False, refresh_now: bool 
     print(f"Scheduler running for {workdir}{', data jobs only' if data_only else ''}. Slots: "
           + ", ".join(f"{s} {h:02d}:{m:02d} {tz or 'UTC'}" for s, h, m, tz, _ in scheduled_slots(cfg, data_only))
           + f". News every {cfg.news.poll_minutes:g} minutes. Price check every {cfg.sources.recorder.catch_up_check_minutes:g} minutes"
+          + ("" if data_only else f". Missed decision check every {cfg.execution.missed_decision_check_minutes:g} minutes")
           + "".join(f". Continuous trading every {sec} seconds" for _, sec in continuous_jobs(cfg, data_only)), flush=True)
     sched.start()
 

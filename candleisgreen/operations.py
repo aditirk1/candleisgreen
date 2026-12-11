@@ -54,10 +54,34 @@ def _effective_limits(cfg: AppConfig):
         return cfg.risk.hard_limits
 
 
-def decide(now: datetime, workdir: Path, cfg: AppConfig, fake: bool) -> dict:
+def missed_decision(now: datetime, workdir: Path, cfg: AppConfig) -> Optional[date]:
+    """The latest trading day whose decision time has passed with no decision recorded, while its orders can
+    still go out (before the next session's execution window). None when nothing was missed."""
+    now, tz = ensure_utc(now), cfg.time.market_timezone
+    day = _local_date(now, cfg)
+    for _ in range(14):
+        if is_trading_day(day) and local_to_utc(day, cfg.time.decision_time_local, tz) <= now:
+            break
+        day -= timedelta(days=1)
+    else:
+        return None
+    if now >= local_to_utc(next_session(day), cfg.time.execution_window_start_local, tz):
+        return None
+    at = local_to_utc(day, cfg.time.decision_time_local, tz)
+    journal = _journal(workdir, cfg)
+    try:
+        done = {ensure_utc(datetime.fromisoformat(a)) for a, _ in journal.equity_history()}
+    finally:
+        journal.close()
+    return None if at in done else day
+
+
+def decide(now: datetime, workdir: Path, cfg: AppConfig, fake: bool, day: Optional[date] = None) -> dict:
+    """The daily decision for `day` (default: today in New York). It reads data as of that day's decision
+    time, so a decision made up later sees what it would have seen on time."""
     from .trading import run_decision
 
-    day = _local_date(now, cfg)
+    day = day or _local_date(now, cfg)
     if not is_trading_day(day):
         return {"ran": False, "reason": f"{day} is not a trading day"}
     if cfg.execution.mode in NO_ORDER_MODES:

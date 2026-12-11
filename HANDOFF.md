@@ -40,6 +40,17 @@ The server secrets template in `deploy/install.sh` now lists the OANDA keys.
 
 Also on 2026-12-10, at Aditi's request: `execution.mode` is `auto_simulation` (D-186), so orders go to the internal simulators without approval, still through the risk service. Crypto stays on with smaller limits (D-187): 0.5% per coin target, at most 1% in one coin, 2% in all crypto, no trade above a 25 basis point spread.
 
+### No trades on the first auto simulation night, 2026-12-11
+
+Aditi's Home at 23:54 New York on 2026-12-10 showed no decisions and no trades.
+
+| Part | What happened | Fix |
+| --- | --- | --- |
+| Daily stocks | The 16:30 decision never ran, and nothing made it up until 16:30 the next day | A check every 15 minutes runs a missed decision, as of its own 16:30 data, before the next 09:35 order window (D-189). Orders from it fill at 09:35 |
+| Crypto | Working as designed. The rule holds a coin only after a week of rising prices. BTC fell from 52,754 (Dec 3) to about 46,700, ETH from 1,611 to about 1,450. Spreads were 3 to 4 bps, well inside the 25 bps limit | None needed. With prices where they were, both turn positive once the 7-day comparison reaches Dec 4 |
+| Home | Crypto holdings live in a separate practice account that Home did not list | Home lists them under Positions (D-190) |
+| SPY intraday | Trades only 15:30 to 15:57 New York on trading days | None needed |
+
 ### Market state, 2026-12-10
 
 Research only (D-176 to D-178). No signal, limit, weight or order reads it.

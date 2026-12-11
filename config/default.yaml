@@ -170,6 +170,9 @@ execution:
   limit_offset_fraction: 0.5
   # The separate risk service process. Scheduled execution cannot run without it.
   risk_service_url: http://127.0.0.1:8765
+  # How often make trade looks for a daily decision that did not run (computer off or asleep at 16:30).
+  # A missed decision runs as of its own 16:30 data, any time before the next session's order window (D-189).
+  missed_decision_check_minutes: 15
 
 # Continuous trading (Aditi, 2026-12-06): strategies are checked every tick, during US market hours and
 # around the clock for crypto. A strategy trades only when its rule says so. Simulation and paper only.
