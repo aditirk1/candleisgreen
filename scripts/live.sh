@@ -17,9 +17,16 @@ if [ -f "$KEYS" ]; then
   echo "Keys loaded from $KEYS"
 fi
 
+# An earlier copy left running (for example in a closed Terminal window) would serve an old page and run a
+# second scheduler. Stop it first, so only one copy ever runs.
+if pgrep -f 'candleisgreen\.(api|risk\.service|scheduler)' > /dev/null; then
+  echo "An earlier CandleIsGreen is still running. Stopping it first."
+  scripts/stop.sh
+fi
+
 for p in "$PORT" "$RISK_PORT"; do
   if curl -s -o /dev/null "http://127.0.0.1:$p/" 2>/dev/null; then
-    echo "Port $p is already in use (perhaps make demo is running). Stop it first." >&2
+    echo "Port $p is in use by another program, not CandleIsGreen. Close that program first." >&2
     exit 1
   fi
 done
@@ -41,7 +48,8 @@ SCHED_FLAGS="--data-only"
 [ "${TRADING:-0}" = 1 ] && SCHED_FLAGS=""
 "$PY" -m candleisgreen.scheduler serve --workdir "$WORK" $SCHED_FLAGS --refresh-now > "$WORK/logs/scheduler.log" 2>&1 &
 SCHED=$!
-trap 'kill $RISK $API $SCHED 2>/dev/null || true; echo; echo "Stopped."' EXIT INT TERM
+# HUP: closing the Terminal window stops everything too.
+trap 'kill $RISK $API $SCHED 2>/dev/null || true; echo; echo "Stopped."' EXIT INT TERM HUP
 
 for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$PORT/api/status" > /dev/null && break; sleep 1; done
 echo

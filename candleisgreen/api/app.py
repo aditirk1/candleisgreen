@@ -310,7 +310,7 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
         if st["feed"]["status"] == "UPDATING":
             attention.append({"severity": "info", "text": "Collecting the missing price sessions now. Prices are current when it finishes", "screen": "global"})
         elif st["feed"]["status"] != "OK":
-            attention.append({"severity": "critical", "text": "Price data is behind the latest session. Is make live running? Decisions would use old prices", "screen": "global"})
+            attention.append({"severity": "critical", "text": "Price data is behind the latest session. Is make trade or make live running? Decisions would use old prices", "screen": "global"})
         if journal.last_reconciliation() is False:
             attention.append({"severity": "critical", "text": "Broker and journal positions do not match. Trading is paused", "screen": "execution"})
         from ..intraday import INTRADAY_MODELS

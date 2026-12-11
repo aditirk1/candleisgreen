@@ -277,6 +277,12 @@ Continuous trading (data jobs plus the trading jobs, every minute while it runs)
 make trade
 ```
 
+Stop every CandleIsGreen process, including a copy left running after a Terminal window was closed. `make trade` and `make live` also do this by themselves before they start (D-191):
+
+```
+make stop
+```
+
 History test of the intraday momentum rule (needs the paper keys, a few minutes):
 
 ```

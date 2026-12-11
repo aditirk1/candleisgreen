@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-12-11, **595 passed, 14 skipped, 0 failed** on Python 3.13. The 14 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-12-11, **596 passed, 14 skipped, 0 failed** on Python 3.13. The 14 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 
@@ -16,6 +16,8 @@ uses invented values in a source's documented format and is not evidence the liv
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
 
 ### Stale feed fixes, 2026-12-10
+
+Eighth round, 2026-12-11: **596 passed, 14 skipped, 0 failed**. New: `scripts/stop.sh` ends a leftover CandleIsGreen process and leaves other programs running. Run here: with a leftover scheduler process present, `TRADING=1 scripts/live.sh` stopped it, started, served the website (HTTP 200) and stopped all three processes on Ctrl+C.
 
 Seventh round, 2026-12-11: **595 passed, 14 skipped, 0 failed** (offline logic 562). New: a missed decision is made up as of its own decision time and only while its orders can still go out, the check is scheduled only under make trade, and Home lists crypto practice holdings. Playwright: 128 passed, after the futures check stopped expecting a fixed contract and the company checks wait for the financials table.
 

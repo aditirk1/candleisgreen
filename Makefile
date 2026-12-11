@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 
-.PHONY: setup ci test phase0 live trade
+.PHONY: setup ci test phase0 live trade stop
 
 setup:
 	python3 -m venv .venv
@@ -44,3 +44,7 @@ live:
 # Same as live, plus the trading jobs: daily decision and execution, and continuous trading every minute.
 trade:
 	TRADING=1 scripts/live.sh
+
+# Stops every CandleIsGreen process, including copies left running after a Terminal window was closed.
+stop:
+	scripts/stop.sh
