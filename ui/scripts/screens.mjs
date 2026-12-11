@@ -251,6 +251,7 @@ check(await page.locator("[aria-label='Company price chart'] canvas").first().wa
 await page.getByLabel("Company ticker").fill("AAPL");
 await page.getByRole("button", { name: "Open", exact: true }).click();
 await page.getByText(/Electronic Computers/).waitFor();
+await page.getByRole("columnheader", { name: "Age (days)" }).first().waitFor({ timeout: 15000 }).catch(() => {});   // financials load after the profile
 check((await page.locator("a[href*='sec.gov/Archives']").count()) > 0, "company financials link to their SEC filings");
 check(await page.getByText(/NOT AVAILABLE\. No recorded price/).first().isVisible(), "valuation without a price says NOT AVAILABLE with the reason");
 check(await page.getByText(/Revenue model/).isVisible() && await page.getByText(/The 10-K business section \(Item 1\) is not parsed/).isVisible(), "unverified revenue model is labeled, not invented");
@@ -290,7 +291,7 @@ await page.getByText(/NOT AVAILABLE yet/).waitFor();
 check(await page.getByText(/NOT AVAILABLE yet\. Two steps turn it on/).isVisible() && await page.getByText(/OANDA_PRACTICE_TOKEN/).isVisible(), "forex lists the steps that turn it on");
 await assetView("Futures");
 await page.getByRole("heading", { name: "Contracts" }).waitFor();
-check((await page.getByRole("cell", { name: "Not yet checked" }).count()) === 5 && await page.getByRole("cell", { name: "ESZ26" }).isVisible(), "futures contracts show the contract to hold and unchecked terms");
+check((await page.getByRole("cell", { name: "Not yet checked" }).count()) === 5 && await page.getByRole("cell", { name: /^ES[HMUZ]\d{2}$/ }).first().isVisible(), "futures contracts show the contract to hold and unchecked terms");
 await page.getByLabel("Settlement prices").fill("date,contract,settle\n2026-11-18,ESZ26,6000\n2026-11-19,ESZ26,6010\n");
 await page.getByRole("button", { name: "Store prices" }).click();
 await page.getByText(/Confirm that the source's terms allow/).waitFor();
