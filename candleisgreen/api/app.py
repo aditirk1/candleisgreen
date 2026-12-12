@@ -115,6 +115,7 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
     def _master(store):
         return InstrumentMaster.reader(store.connection)
     vendor_cache: dict = {}  # last known price vendors, kept while a data job holds the database
+    history_cache: dict = {}  # whether the price record is long enough for stock decisions, checked every 5 minutes
     app = FastAPI(title="CandleIsGreen workstation", docs_url=None, redoc_url=None)
     venue = "SIMULATION" if "simulation" in cfg.execution.mode else "PAPER"
 
@@ -311,6 +312,15 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             attention.append({"severity": "info", "text": "Collecting the missing price sessions now. Prices are current when it finishes", "screen": "global"})
         elif st["feed"]["status"] != "OK":
             attention.append({"severity": "critical", "text": "Price data is behind the latest session. Is make trade or make live running? Decisions would use old prices", "screen": "global"})
+        from datetime import timedelta as _td
+        if "at" not in history_cache or now - history_cache["at"] > _td(minutes=5):
+            from ..jobs import history_start_needed
+            history_cache.update(at=now, start=history_start_needed(workdir, now, cfg))
+        if history_cache["start"] is not None:
+            attention.append({"severity": "info", "screen": "global",
+                              "text": f"Stock decisions need about a year of prices for each stock, back to {history_cache['start']}. "
+                                      "The record is shorter, so the earlier prices are being collected now. "
+                                      "Stock proposals start with the first decision after that"})
         if journal.last_reconciliation() is False:
             attention.append({"severity": "critical", "text": "Broker and journal positions do not match. Trading is paused", "screen": "execution"})
         from ..intraday import INTRADAY_MODELS

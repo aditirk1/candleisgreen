@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS equity_history (
 CREATE TABLE IF NOT EXISTS marks (
     instrument_id TEXT PRIMARY KEY, symbol TEXT NOT NULL, price REAL NOT NULL, as_of TEXT NOT NULL, source TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS decision_runs (
+    decision_time TEXT PRIMARY KEY, forecasts INTEGER NOT NULL, proposals INTEGER NOT NULL,
+    attempts INTEGER NOT NULL, ran_at TEXT NOT NULL
+);
 """
 
 
@@ -193,6 +197,18 @@ class Journal:
     def last_reconciliation(self) -> Optional[bool]:
         row = self.conn.execute("SELECT value FROM account WHERE key = 'last_reconciliation_matched'").fetchone()
         return None if row is None else bool(row[0])
+
+    def record_decision_run(self, decision_time: datetime, forecasts: int, proposals: int, now: datetime) -> None:
+        """How many stocks one daily decision scored and proposed. A rerun of the same decision counts an attempt."""
+        self.conn.execute(
+            "INSERT INTO decision_runs VALUES (?,?,?,1,?) ON CONFLICT(decision_time) DO UPDATE SET "
+            "forecasts = excluded.forecasts, proposals = excluded.proposals, attempts = attempts + 1, ran_at = excluded.ran_at",
+            (iso_utc(decision_time), forecasts, proposals, iso_utc(now)))
+
+    def decision_run(self, decision_time: datetime) -> Optional[dict]:
+        row = self.conn.execute("SELECT forecasts, proposals, attempts, ran_at FROM decision_runs WHERE decision_time = ?",
+                                (iso_utc(decision_time),)).fetchone()
+        return None if row is None else {"forecasts": row[0], "proposals": row[1], "attempts": row[2], "ran_at": row[3]}
 
     def record_equity(self, as_of: datetime, equity: float) -> None:
         self.conn.execute("INSERT OR REPLACE INTO equity_history VALUES (?, ?)", (iso_utc(as_of), equity))

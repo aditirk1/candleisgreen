@@ -233,3 +233,17 @@ def test_home_lists_crypto_practice_holdings_with_the_stock_positions(tmp_path):
     assert practice.order("t-1", "buy", "BTC/USD", 500, BOOK, BOOK_NOW, {"BTC/USD": 60005})["status"] == "filled"
     [row] = api.get("/api/home").json()["crypto_positions"]
     assert row["symbol"] == "BTC/USD" and row["quantity"] > 0 and row["value"] == row["quantity"] * row["price"]
+
+
+def test_home_says_when_the_price_record_is_too_short_for_stock_decisions(tmp_path, monkeypatch):
+    from datetime import date
+    from candleisgreen import jobs
+    env = build_env(tmp_path, "auto_simulation")
+    env.store.close()
+    api = TestClient(create_app(tmp_path, "http://127.0.0.1:9", env.cfg, clock=lambda: EXEC_NOW))
+    texts = [a["text"] for a in api.get("/api/home").json()["needs_attention"]]
+    assert not any("year of prices" in t for t in texts)                  # the test record reaches back far enough
+    monkeypatch.setattr(jobs, "history_start_needed", lambda *a: date(2025, 10, 16))
+    api = TestClient(create_app(tmp_path, "http://127.0.0.1:9", env.cfg, clock=lambda: EXEC_NOW))
+    texts = [a["text"] for a in api.get("/api/home").json()["needs_attention"]]
+    assert any("year of prices" in t and "2025-10-16" in t for t in texts)

@@ -40,6 +40,16 @@ The server secrets template in `deploy/install.sh` now lists the OANDA keys.
 
 Also on 2026-12-10, at Aditi's request: `execution.mode` is `auto_simulation` (D-186), so orders go to the internal simulators without approval, still through the risk service. Crypto stays on with smaller limits (D-187): 0.5% per coin target, at most 1% in one coin, 2% in all crypto, no trade above a 25 basis point spread.
 
+### No stock trades after the first decisions, 2026-12-12
+
+Aditi's Home on Saturday 2026-12-12 showed two crypto buys, one decision run and no stock trades.
+
+| Cause | Fix |
+| --- | --- |
+| The stock rule scores each stock on its last 253 trading days. The record on her Mac started in late November because the history backfill was a manual command nobody ran, so every decision scored zero stocks | The scheduler fills the last 400 calendar days by itself, a few minutes after start (D-192). A decision that scored nothing reruns once after that, before the next order window. Home says when the record is too short |
+| With a one-session record the Composite measurement raised an error and stopped the decision job | Composite failures are reported and no longer stop the decision. Gaps are left out (D-193) |
+| Crypto quantities showed 18 decimals | Six decimals |
+
 ### No trades on the first auto simulation night, 2026-12-11
 
 Aditi's Home at 23:54 New York on 2026-12-10 showed no decisions and no trades.

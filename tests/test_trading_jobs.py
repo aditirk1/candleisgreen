@@ -202,3 +202,13 @@ def test_the_missed_decision_check_runs_only_when_orders_are_scheduled(tmp_path)
         sched = BackgroundScheduler(timezone="UTC")
         scheduler.add_jobs(sched, tmp_path, CFG, fake=True, data_only=data_only, refresh_now=False)
         assert ("decision_check" in {j.id for j in sched.get_jobs()}) is expected
+
+
+def test_a_decision_from_before_the_run_record_counts_as_done_when_it_proposed(tmp_path):
+    import sqlite3
+    env = env_for(tmp_path, "auto_simulation")
+    late = datetime(2026, 11, 20, 4, 54, tzinfo=UTC)
+    operations.decide(datetime(2026, 11, 19, 21, 31, tzinfo=UTC), tmp_path, env.cfg, fake=True)
+    with sqlite3.connect(tmp_path / "journal.sqlite") as c:                 # as written by the earlier version
+        c.execute("DELETE FROM decision_runs")
+    assert operations.missed_decision(late, tmp_path, env.cfg) is None

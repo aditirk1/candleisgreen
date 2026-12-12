@@ -286,6 +286,8 @@ class RecorderConfig(_Section):
     running_max_minutes: float = Field(gt=0)
     website_db_wait_seconds: float = Field(ge=0)
     catch_up_check_minutes: float = Field(gt=0)
+    history_days: int = Field(gt=0)
+    history_check_hours: float = Field(gt=0)
     coverage_lookback_sessions: int = Field(gt=0)
     repair_max_attempts: int = Field(ge=0)
     repair_window_sessions: int = Field(gt=0)

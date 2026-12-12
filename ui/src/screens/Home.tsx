@@ -94,7 +94,7 @@ export function HomeScreen({ tick, onGo }: { tick: number; onGo: (screen: string
         {top.length === 0 ? <p className="muted">{h.decisions_off ? "No proposals. make live collects data only, so no decision runs. Start make trade to get daily proposals." : "No proposals yet. The next decision runs after the close."}</p> : (
           <table><thead><tr><th>Ticker</th><th>Proposal</th><th className="num">Signal strength</th><th>Status</th></tr></thead>
             <tbody>{top.map((r) => (
-              <tr key={r.proposal_id}><td><Ticker symbol={r.symbol} /></td><td>{sideLabel(r.side)} {r.quantity}</td>
+              <tr key={r.proposal_id}><td><Ticker symbol={r.symbol} /></td><td>{sideLabel(r.side)} {Number.isInteger(r.quantity) ? r.quantity : r.quantity.toFixed(6)}</td>
                 <td className="num">{r.signal_strength?.toFixed(2) ?? "NOT AVAILABLE"}</td><td>{r.status}</td></tr>))}
             </tbody></table>)}
         <button className="link" onClick={() => onGo("opportunities")}>All opportunities</button>

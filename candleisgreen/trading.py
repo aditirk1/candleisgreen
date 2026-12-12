@@ -159,6 +159,7 @@ def run_decision(decision_date: date, session_date: date, store: PointInTimeStor
             quantity=float(abs(diff)), forecast_id=fc.forecast_id if fc else "exit_no_forecast",
             model_id=ts_momentum.MODEL_ID, model_version=ts_momentum.MODEL_VERSION,
             signal_strength=fc.signal_strength if fc else None, now=ensure_utc(now)))
+    journal.record_decision_run(decision_time, len(scored), len(pids), ensure_utc(now))
     return DecisionResult(decision_time, len(scored), tuple(pids), equity)
 
 

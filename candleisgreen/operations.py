@@ -70,10 +70,22 @@ def missed_decision(now: datetime, workdir: Path, cfg: AppConfig) -> Optional[da
     at = local_to_utc(day, cfg.time.decision_time_local, tz)
     journal = _journal(workdir, cfg)
     try:
-        done = {ensure_utc(datetime.fromisoformat(a)) for a, _ in journal.equity_history()}
+        done = at in {ensure_utc(datetime.fromisoformat(a)) for a, _ in journal.equity_history()}
+        run = journal.decision_run(at)
+        from .intraday import INTRADAY_MODELS
+        proposed = any(p.decision_date == day.isoformat() and p.model_id not in INTRADAY_MODELS for p in journal.proposals())
     finally:
         journal.close()
-    return None if at in done else day
+    if not done:
+        return day
+    # A decision that scored no stock because the price record was too short runs once more after the
+    # history is filled (D-192). Decisions from before decision_runs existed are judged by their proposals.
+    empty = run["forecasts"] == 0 and run["attempts"] < 2 if run else not proposed
+    if empty:
+        from . import jobs
+        if jobs.history_start_needed(workdir, now, cfg) is None:
+            return day
+    return None
 
 
 def decide(now: datetime, workdir: Path, cfg: AppConfig, fake: bool, day: Optional[date] = None) -> dict:
@@ -102,7 +114,10 @@ def decide(now: datetime, workdir: Path, cfg: AppConfig, fake: bool, day: Option
     try:
         with open_db(workdir, cfg) as (store, master):                  # computation only, no network inside
             res = run_decision(day, session, store, master, journal, cfg, now, limits=limits)
-            composite = _composite(store, master, workdir, cfg, day, session, now)
+            try:                                                        # research only: a failure here never stops the decision
+                composite = _composite(store, master, workdir, cfg, day, session, now)
+            except Exception as e:  # noqa: BLE001
+                composite = {"status": "failed", "error": f"{type(e).__name__}: {e}"[:500]}
     finally:
         journal.close()
     return {"ran": True, "decision_date": day.isoformat(), "session_date": session.isoformat(),

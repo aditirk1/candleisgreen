@@ -115,6 +115,7 @@ def build(store: PointInTimeStore, master: InstrumentMaster, registry: ResearchR
         # rets[t] is the return from day t to day t + 1, so it is realized on days[t + 1].
         done = np.flatnonzero(series.active)
         done = done[done + 1 < len(days)]
+        done = done[np.isfinite(series.net[done])]          # a gap in a short or patchy record is left out, not measured
         bench = np.nan_to_num(market.returns[done, bench_col]) if bench_col is not None else None
         study = analysis(series.net[done], [days[t + 1] for t in done], bench, trials, factors, cfg)
         tier, status, tier_ev = registry.tier(sid)

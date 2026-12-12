@@ -268,3 +268,51 @@ def test_the_price_check_collects_only_when_prices_are_behind(tmp_path):
     assert out["ran"] and "2026-12-10" in out["sessions"]
     assert not jobs.prices_behind(tmp_path, now, CFG)
     assert scheduler._price_check(now, tmp_path, CFG, True) == {"ran": False, "reason": "prices are current"}
+
+
+def test_a_short_price_record_is_filled_back_far_enough_for_decisions(tmp_path):
+    now = datetime(2026, 12, 12, 22, 27, tzinfo=UTC)                     # Saturday, last session Friday 12-11
+    start = jobs.history_start_needed(tmp_path, now, CFG)
+    assert start == date(2026, 12, 11) - timedelta(days=CFG.sources.recorder.history_days)
+    scheduler._record(now, tmp_path, CFG, True)                          # forward record only: one session
+    assert jobs.history_start_needed(tmp_path, now, CFG) == start         # still too short for the stock rule
+    out = scheduler._history(now, tmp_path, CFG, True)
+    assert out["status"] == "complete" and out["start"] == start.isoformat()
+    assert jobs.history_start_needed(tmp_path, now, CFG) is None
+    assert scheduler._history(now, tmp_path, CFG, True) == {"ran": False, "reason": "the price record is long enough"}
+
+
+def test_the_history_check_is_scheduled_for_live_and_trade(tmp_path):
+    from apscheduler.schedulers.background import BackgroundScheduler
+    for data_only in (True, False):
+        sched = BackgroundScheduler(timezone="UTC")
+        scheduler.add_jobs(sched, tmp_path, CFG, fake=True, data_only=data_only, refresh_now=False)
+        assert "history" in {j.id for j in sched.get_jobs()}
+
+
+def test_after_the_history_fills_the_decision_scores_stocks_and_proposes_trades(tmp_path):
+    from candleisgreen import operations
+    cfg = CFG.model_copy(update={"execution": CFG.execution.model_copy(update={"mode": "auto_simulation"})})
+    friday = datetime(2026, 11, 20, 21, 31, tzinfo=UTC)                 # 16:31 New York, inside the fake market
+    short, full = (tmp_path / n for n in ("short", "full"))
+    for d in (short, full):
+        d.mkdir()
+    before = operations.decide(friday, short, cfg, fake=True)           # forward record only, one session
+    assert before["ran"] and before["forecasts"] == 0 and before["proposals"] == 0
+    scheduler._history(datetime(2026, 11, 20, 14, 0, tzinfo=UTC), full, cfg, True)    # history in place that morning
+    after = operations.decide(friday, full, cfg, fake=True)
+    assert after["forecasts"] > 0 and after["proposals"] > 0
+
+
+def test_a_decision_that_scored_nothing_runs_once_more_after_the_history_fills(tmp_path):
+    from candleisgreen import operations
+    cfg = CFG.model_copy(update={"execution": CFG.execution.model_copy(update={"mode": "auto_simulation"})})
+    friday = datetime(2026, 11, 20, 21, 31, tzinfo=UTC)
+    saturday = datetime(2026, 11, 21, 15, 0, tzinfo=UTC)
+    assert operations.decide(friday, tmp_path, cfg, fake=True)["forecasts"] == 0    # short record
+    assert operations.missed_decision(saturday, tmp_path, cfg) is None              # history still short: nothing to gain
+    scheduler._history(saturday, tmp_path, cfg, True)
+    assert operations.missed_decision(saturday, tmp_path, cfg) == date(2026, 11, 20)
+    out = scheduler._decision_check(saturday, tmp_path, cfg, True)
+    assert out["made_up"] == "2026-11-20" and out["forecasts"] > 0 and out["proposals"] > 0
+    assert operations.missed_decision(saturday, tmp_path, cfg) is None

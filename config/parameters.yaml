@@ -182,6 +182,8 @@ parameters:
   sources.recorder.heartbeat_max_age_hours: {basis: provisional, review: Age after which the local fallback runs the job}
   sources.recorder.running_max_minutes: {basis: provisional, review: "How long a price collection may show as in progress. A catch-up of several sessions takes minutes, so three hours means it stopped"}
   sources.recorder.website_db_wait_seconds: {basis: provisional, review: "Jobs hold the database only for short writes, so a two second wait lets most website reads through"}
+  sources.recorder.history_days: {basis: provisional, review: "Must cover models.ts_momentum.lookback_days + 1 trading days. 400 calendar days hold about 275 trading days"}
+  sources.recorder.history_check_hours: {basis: provisional, review: "How often the scheduler checks that the price record is long enough for decisions. A short record is filled in the background"}
   sources.recorder.catch_up_check_minutes: {basis: provisional, review: "How soon missing price sessions are collected after a missed slot. The check reads one small table"}
 
   models.ts_momentum.lookback_days: {basis: provisional, review: "Twelve months, the usual time-series momentum lookback (Moskowitz, Ooi and Pedersen 2012). The exact value is a starting point"}

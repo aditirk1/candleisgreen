@@ -43,6 +43,20 @@ def _price_check(now, workdir, cfg, fake):
     return _record(now, workdir, cfg, fake)
 
 
+def _history(now, workdir, cfg, fake):
+    """Collect the earlier daily prices the stock decision needs when the record is too short (D-192).
+    Resumable: chunks already stored are skipped. Labeled survivorship-biased like every backfill."""
+    from . import jobs
+    from .data import backfill
+
+    with _PRICE_LOCK:
+        start = jobs.history_start_needed(workdir, now, cfg)
+        if start is None:
+            return {"ran": False, "reason": "the price record is long enough"}
+        return backfill.run(jobs._data(cfg, fake, now), lambda: jobs._Db(Path(workdir), cfg), cfg, now, start=start,
+                            last_collectable=jobs.last_collectable_session(now, cfg))
+
+
 def _fx(now, workdir, cfg, fake):
     from .global_research import refresh_fx
 
@@ -387,6 +401,11 @@ def add_jobs(sched, workdir: Path, cfg: AppConfig, fake: bool, data_only: bool, 
     sched.add_job(lambda: run_slot_jobs([("price_check", _price_check)], "price_check", datetime.now(UTC), workdir, cfg, fake),
                   "interval", minutes=cfg.sources.recorder.catch_up_check_minutes, id="price_check", coalesce=True,
                   max_instances=1, misfire_grace_time=int(cfg.sources.recorder.catch_up_check_minutes * 60))
+    # A record shorter than the stock decision needs is filled in the background, starting soon after start.
+    hours = cfg.sources.recorder.history_check_hours
+    sched.add_job(lambda: run_slot_jobs([("history", _history)], "history", datetime.now(UTC), workdir, cfg, fake),
+                  "interval", hours=hours, id="history", coalesce=True, max_instances=1,
+                  misfire_grace_time=int(hours * 3600), next_run_time=now + timedelta(minutes=2))
     for slot, h, m, tz, grace in scheduled_slots(cfg, data_only):
         sched.add_job(lambda s=slot: run_slot(s, datetime.now(UTC), workdir, cfg, fake), "cron", hour=h, minute=m,
                       timezone=tz or "UTC", id=slot, coalesce=True, misfire_grace_time=grace)
@@ -416,6 +435,7 @@ def serve(workdir: Path, fake: bool, data_only: bool = False, refresh_now: bool 
           + ", ".join(f"{s} {h:02d}:{m:02d} {tz or 'UTC'}" for s, h, m, tz, _ in scheduled_slots(cfg, data_only))
           + f". News every {cfg.news.poll_minutes:g} minutes. Price check every {cfg.sources.recorder.catch_up_check_minutes:g} minutes"
           + ("" if data_only else f". Missed decision check every {cfg.execution.missed_decision_check_minutes:g} minutes")
+          + f". Price history check every {cfg.sources.recorder.history_check_hours:g} hours"
           + "".join(f". Continuous trading every {sec} seconds" for _, sec in continuous_jobs(cfg, data_only)), flush=True)
     sched.start()
 

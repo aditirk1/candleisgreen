@@ -245,6 +245,10 @@ sources:
     # The scheduler checks this often whether prices are behind the latest session and, if so, collects the
     # missing sessions. A missed slot (computer asleep, scheduler restarted) then repairs itself.
     catch_up_check_minutes: 15
+    # Calendar days of daily prices the stock decision needs: 253 trading days for the momentum score plus
+    # holidays. When the record is shorter, the scheduler collects the earlier days by itself (D-192).
+    history_days: 400
+    history_check_hours: 6
     # Missing daily bars. A missing symbol is explained when its exchange is outside the consolidated
     # feed, it was not tradable, it is a new listing, or it had no bar in this many earlier sessions.
     coverage_lookback_sessions: 10
