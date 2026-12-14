@@ -471,3 +471,7 @@ Interface check: 99 Playwright checks passed, including the six destinations and
 | `tests/test_ownership.py` | 3 | A real Form 4 parses with transaction and disclosure dates apart and the 10b5-1 flag, ingestion is safe to rerun and point in time, a purchase is recognized, a real 13F sums rows per security and stays invisible until its disclosure |
 
 Interface check: 111 Playwright checks passed.
+
+## One account and activity list, 2026-12-14 (D-195)
+
+605 Python tests passed (572 offline logic, 8 real recorded responses, 25 documented shapes, 14 live checks skipped without keys). New: `tests/test_api.py` checks that Home adds both accounts, values crypto at the latest check price, lists a crypto fill, a no trade reason and a decision with no stocks scored, newest first, and leaves out anything older than the window. `tests/test_continuous.py` checks that each hourly crypto check saves why each pair did not trade, and the prices it used. Interface check: 133 Playwright checks passed, including the stock and crypto split under the account value and the activity list.

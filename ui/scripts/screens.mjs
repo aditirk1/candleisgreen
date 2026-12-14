@@ -39,6 +39,8 @@ check(await page.getByText("SIMULATION").first().isVisible(), "SIMULATION label 
 check((await page.locator("table").count()) >= 1, "holdings table rendered");
 check(await page.getByText("Needs attention", { exact: true }).isVisible() && await page.getByText(/^Top research opportunities/).isVisible() && await page.getByText("Market developments", { exact: true }).isVisible(), "Home shows attention, developments and opportunities");
 check(await page.getByText("DEMO DATA.").isVisible(), "synthetic demo data is labeled on Home");
+check(await page.getByText(/^Stocks [\d,.]+, Crypto [\d,.]+$/).isVisible(), "Home account value adds the stock and crypto accounts");
+check(await page.getByRole("heading", { name: /^Activity, last \d+ hours$/ }).isVisible(), "Home shows the activity list of trades and no trade reasons");
 check(await page.getByText(/^Not enough history yet/).isVisible(), "performance chart shows an empty state until enough history exists");
 check((await page.getByRole("button", { name: "KILL" }).count()) === 1, "kill switch is in the top bar");
 check((await page.getByText(/data job missed its schedule|Systems OK|Feed/).count()) > 0, "system status shown in the top bar");

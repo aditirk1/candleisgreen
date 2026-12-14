@@ -210,6 +210,11 @@ class Journal:
                                 (iso_utc(decision_time),)).fetchone()
         return None if row is None else {"forecasts": row[0], "proposals": row[1], "attempts": row[2], "ran_at": row[3]}
 
+    def decision_runs_since(self, since: datetime) -> list[dict]:
+        rows = self.conn.execute("SELECT decision_time, forecasts, proposals, attempts, ran_at FROM decision_runs "
+                                 "WHERE ran_at >= ? ORDER BY ran_at", (iso_utc(since),)).fetchall()
+        return [{"decision_time": r[0], "forecasts": r[1], "proposals": r[2], "attempts": r[3], "ran_at": r[4]} for r in rows]
+
     def record_equity(self, as_of: datetime, equity: float) -> None:
         self.conn.execute("INSERT OR REPLACE INTO equity_history VALUES (?, ?)", (iso_utc(as_of), equity))
 

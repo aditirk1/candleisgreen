@@ -73,6 +73,16 @@ class Log:
         rows = self.conn.execute("SELECT at, model_id, symbol, event, detail FROM intraday_log ORDER BY at DESC, rowid DESC LIMIT ?", (limit,)).fetchall()
         return [{"at": r[0], "model": r[1], "symbol": r[2], "event": r[3], **json.loads(r[4])} for r in rows]
 
+    def latest(self, model_id: str, event: str) -> Optional[dict]:
+        row = self.conn.execute("SELECT at, detail FROM intraday_log WHERE model_id = ? AND event = ? ORDER BY at DESC, rowid DESC LIMIT 1",
+                                (model_id, event)).fetchone()
+        return None if row is None else {"at": row[0], **json.loads(row[1])}
+
+    def since(self, at: datetime) -> list[dict]:
+        rows = self.conn.execute("SELECT at, model_id, symbol, event, detail FROM intraday_log WHERE at >= ? ORDER BY at, rowid",
+                                 (iso_utc(at),)).fetchall()
+        return [{"at": r[0], "model": r[1], "symbol": r[2], "event": r[3], **json.loads(r[4])} for r in rows]
+
     def close(self) -> None:
         self.conn.close()
 
@@ -271,7 +281,7 @@ def _crypto(now, workdir, cfg, fake, deps, journal, log, today, auto, res: TickR
     try:
         books = api.latest_orderbooks(sorted(set(c.symbols) | set(holdings)))
     except Exception as exc:  # noqa: BLE001
-        res.skipped.append({"model": CRYPTO_TREND, "symbol": "", "reason": f"crypto data not available ({type(exc).__name__})"})
+        _crypto_unavailable(log, now, c, res, f"crypto prices not available ({type(exc).__name__})")
         return
     mids = {s: q.mid for s, b in books.items() if (q := cr.book_quality(b, cfg.assets.crypto)) and cr.check_freshness(q, now, cfg.assets.crypto).passed}
     _crypto_execute(pending, journal, practice, books, mids, now, res)       # approved rebalances first, at the current book
@@ -282,7 +292,7 @@ def _crypto(now, workdir, cfg, fake, deps, journal, log, today, auto, res: TickR
     try:
         bars = api.daily_bars(list(c.symbols), start, today - timedelta(days=c.lookback_days))
     except Exception as exc:  # noqa: BLE001
-        res.skipped.append({"model": CRYPTO_TREND, "symbol": "", "reason": f"crypto history not available ({type(exc).__name__})"})
+        _crypto_unavailable(log, now, c, res, f"crypto history not available ({type(exc).__name__})")
         return
     value = None if any(abs(q) > cr.DUST and s not in mids for s, q in holdings.items()) else \
         cash + sum(q * mids[s] for s, q in holdings.items() if abs(q) > cr.DUST)
@@ -293,14 +303,35 @@ def _crypto(now, workdir, cfg, fake, deps, journal, log, today, auto, res: TickR
         out = crypto_rebalance(sym, now, c, mids.get(sym), past, holdings.get(sym, 0.0), value)
         if isinstance(out, Skip):
             res.skipped.append({"model": CRYPTO_TREND, "symbol": sym, "reason": out.reason})
-        elif isinstance(out, Want) and sym not in active:
+            log.add(now, CRYPTO_TREND, sym, "no trade", {"reason": out.reason})
+        elif out is None:
+            # Within the rebalance band. Saved with its numbers so the activity list can say why nothing traded.
+            signal = mids[sym] / past - 1.0
+            held = holdings.get(sym, 0.0) * mids[sym]
+            target = c.target_weight * value if signal > 0 else 0.0
+            log.add(now, CRYPTO_TREND, sym, "no trade", {
+                "signal": signal,
+                "reason": (f"past {c.lookback_days} days {signal:+.2%}, " + ("hold the target" if signal > 0 else "hold nothing")
+                           + f": {held:,.0f} USD now, {target:,.0f} USD target. "
+                           + ("Already there, no trade" if abs(held - target) < 1 else "Close enough to the target, no trade"))})
+        elif isinstance(out, Want) and sym in active:
+            log.add(now, CRYPTO_TREND, sym, "no trade", {"reason": "an order for this pair already waits"})
+        elif isinstance(out, Want):
             pid = _propose(journal, out, f"crypto:{sym}", today, now, cfg, "system:auto_simulation" if auto else None)
             res.proposed.append({"model": CRYPTO_TREND, "symbol": sym, "side": out.side, "quantity": out.quantity, "proposal_id": pid})
             log.add(now, CRYPTO_TREND, sym, "rebalance", {"reason": out.reason, "signal": out.signal})
-    log.add(now, CRYPTO_TREND, ",".join(c.symbols), "check", {"account_value": value})
+    log.add(now, CRYPTO_TREND, ",".join(c.symbols), "check", {"account_value": value, "prices": mids})
     if auto:                                                                      # run what was just approved
         _crypto_execute([p for p in journal.proposals(status="approved") if p.model_id == CRYPTO_TREND],
                         journal, practice, books, mids, now, res)
+
+
+def _crypto_unavailable(log, now, c, res: TickResult, reason: str) -> None:
+    """Missing crypto data is retried every tick but saved at most once per check interval."""
+    res.skipped.append({"model": CRYPTO_TREND, "symbol": "", "reason": reason})
+    last = log.last(CRYPTO_TREND, "no data")
+    if last is None or now - last >= timedelta(minutes=c.check_every_minutes):
+        log.add(now, CRYPTO_TREND, ",".join(c.symbols), "no data", {"reason": reason})
 
 
 def _crypto_execute(pending, journal, practice, books, mids, now, res: TickResult) -> None:

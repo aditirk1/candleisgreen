@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Last updated: 2026-12-10. Working branch: `ux-redesign-intelligence`, draft pull request https://github.com/aditirk1/candleisgreen/pull/2, based on `spec-review-and-phase0` (draft pull request https://github.com/aditirk1/candleisgreen/pull/1).
+Last updated: 2026-12-14. All work is on `main`.
 
 ## Options, crypto, forex and futures (branch `multi-asset-research`, based on `ux-redesign-intelligence`)
 
@@ -39,6 +39,10 @@ Aditi started `make live` after five days off and saw "Feed STALE" and "Price da
 The server secrets template in `deploy/install.sh` now lists the OANDA keys.
 
 Also on 2026-12-10, at Aditi's request: `execution.mode` is `auto_simulation` (D-186), so orders go to the internal simulators without approval, still through the risk service. Crypto stays on with smaller limits (D-187): 0.5% per coin target, at most 1% in one coin, 2% in all crypto, no trade above a 25 basis point spread.
+
+### One account and an activity list, 2026-12-14
+
+Home's account value is now both paper accounts together: the stock simulator and the crypto practice account, 100,000 USD each at the start (D-195). Under it Home lists every trade and every reason for no trade in the last 24 hours: stock fills, crypto fills, blocked or expired orders with the risk reason, each daily stock decision with how many stocks it scored, and each hourly crypto check per pair (for example "past 7 days -2.00%, hold nothing: 0 USD now, 0 USD target. Already there, no trade"). `make status` shows the same from the terminal.
 
 ### No stock trades after the first decisions, 2026-12-12
 

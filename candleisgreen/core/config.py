@@ -218,6 +218,7 @@ class ExecutionConfig(_Section):
     limit_offset_fraction: float = Field(ge=0)
     risk_service_url: str
     missed_decision_check_minutes: float = Field(gt=0)
+    activity_hours: float = Field(gt=0)
 
     @model_validator(mode="after")
     def _live_is_never_enabled(self) -> "ExecutionConfig":

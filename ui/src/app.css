@@ -183,3 +183,4 @@ td select.field { min-width: 76px; }
 .curve-plot .fit-line { stroke: var(--chart-line); stroke-width: 2; }
 .curve-plot .obs-dot { fill: var(--surface); stroke: var(--chart-line); stroke-width: 2; }
 .summary.compact.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.nowrap { white-space: nowrap; }

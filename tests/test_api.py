@@ -235,6 +235,41 @@ def test_home_lists_crypto_practice_holdings_with_the_stock_positions(tmp_path):
     assert row["symbol"] == "BTC/USD" and row["quantity"] > 0 and row["value"] == row["quantity"] * row["price"]
 
 
+def test_home_adds_both_paper_accounts_and_lists_every_trade_and_no_trade_reason(tmp_path):
+    from datetime import timedelta
+    from candleisgreen.intraday.engine import Log
+    from candleisgreen.markets.crypto_ledger import CryptoPractice
+    from tests.test_crypto import BOOK, BOOK_NOW
+    env = build_env(tmp_path, "auto_simulation")
+    env.store.close()
+    now = BOOK_NOW + timedelta(hours=1)
+    api = TestClient(create_app(tmp_path, "http://127.0.0.1:9", env.cfg, clock=lambda: now))
+    start = env.cfg.execution.simulator_starting_equity_usd
+    home = api.get("/api/home").json()
+    assert home["total"]["value"] == home["account"]["value"] + start and home["total"]["starting_value"] == 2 * start
+    assert [p["name"] for p in home["total"]["parts"]] == ["Stocks", "Crypto"]
+    practice = CryptoPractice(tmp_path / "crypto_practice.sqlite", env.cfg.assets.crypto, start)
+    out = practice.order("t-1", "buy", "BTC/USD", 500, BOOK, BOOK_NOW, {"BTC/USD": 60005})
+    qty = out["holdings"]["BTC/USD"]
+    log = Log(tmp_path / "intraday.sqlite")
+    log.add(BOOK_NOW + timedelta(minutes=30), "crypto_trend", "BTC/USD,ETH/USD", "check", {"account_value": 1, "prices": {"BTC/USD": 70000.0}})
+    log.add(BOOK_NOW + timedelta(minutes=30), "crypto_trend", "ETH/USD", "no trade", {"reason": "past 7 days -2.00%, hold nothing"})
+    log.add(BOOK_NOW - timedelta(days=3), "crypto_trend", "ETH/USD", "no trade", {"reason": "too old to show"})
+    log.close()
+    env.journal.record_decision_run(BOOK_NOW, 0, 0, BOOK_NOW)
+    home = api.get("/api/home").json()
+    [row] = home["crypto_positions"]
+    assert row["price"] == 70000.0 and row["price_basis"] == "latest hourly check"
+    crypto = home["total"]["parts"][1]["value"]
+    assert abs(crypto - (out["cash"] + qty * 70000.0)) < 1e-6
+    assert abs(home["total"]["value"] - (home["account"]["value"] + crypto)) < 1e-6
+    texts = [(a["account"], a["kind"], a["text"]) for a in home["activity"]]
+    assert texts[0] == ("Crypto", "no trade", "ETH/USD: past 7 days -2.00%, hold nothing")       # newest first
+    assert any(k == "trade" and t.startswith("Bought 500.00 USD of BTC/USD") for _, k, t in texts)
+    assert any(a == "Stocks" and "scored no stocks" in t for a, _, t in texts)
+    assert not any("too old" in t for _, _, t in texts)
+
+
 def test_home_says_when_the_price_record_is_too_short_for_stock_decisions(tmp_path, monkeypatch):
     from datetime import date
     from candleisgreen import jobs

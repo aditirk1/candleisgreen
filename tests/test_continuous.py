@@ -198,6 +198,13 @@ def test_crypto_trades_around_the_clock_in_the_practice_account(tmp_path):
     assert [(p["symbol"], p["side"]) for p in out["proposed"]] == [("BTC/USD", "sell")]
     left = practice.state()[1].get("BTC/USD", 0.0)
     assert 0.0 <= left and left * 50_000 < 0.01                                        # never short, under a cent left
+    log = engine.Log(tmp_path / "intraday.sqlite")
+    events = [(e["symbol"], e["event"], e.get("reason", "")) for e in log.since(sunday)]
+    assert log.latest(CRYPTO_TREND, "check")["prices"]["BTC/USD"] == pytest.approx(50_000.0)
+    log.close()
+    # Every check saves why each pair did not trade, for the Home activity list.
+    eth = [r for s, e, r in events if s == "ETH/USD" and e == "no trade"]
+    assert len(eth) == 2 and all("hold nothing" in r and "Already there, no trade" in r for r in eth)
 
 
 @pytest.mark.documented_shape

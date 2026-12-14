@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from ..core.audit import AuditLog
 from ..core.config import AppConfig, load_config
-from ..core.timeutil import to_micros, utc_now
+from ..core.timeutil import ensure_utc, from_micros, to_micros, utc_now
 from ..data.pit_store import PointInTimeStore
 from ..earnings import consensus_label, scorecard
 from ..execution_quality import by_window
@@ -31,6 +31,16 @@ from ..teaching.predictions import PredictionError, Predictions
 from ..teaching.replay import Replay
 from ..data.instruments import InstrumentMaster
 from ..risk.client import RiskClient
+
+
+def _ts(text: str) -> datetime:
+    """A stored time as an aware UTC datetime. Accepts both 2026-12-11T14:00:00Z and +00:00 forms."""
+    return ensure_utc(datetime.fromisoformat(text.replace("Z", "+00:00")))
+
+
+def qty_text(q: float) -> str:
+    """Whole numbers as they are, fractions to at most 6 decimals without trailing zeros."""
+    return f"{q:,.0f}" if abs(q - round(q)) < 1e-9 else f"{q:,.6f}".rstrip("0").rstrip(".")
 
 USER = "user:aditi"
 UI_DIST = Path(__file__).resolve().parents[2] / "ui" / "dist"
@@ -249,28 +259,106 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             "positions": acct["positions"], "alerts": alerts[:20],
         }
 
-    def crypto_positions() -> list[dict]:
-        """Holdings of the separate crypto practice account, valued at each coin's last practice fill."""
+    def crypto_account() -> dict:
+        """The separate crypto practice account: cash, holdings and value. Each coin is valued at the price from the
+        latest hourly check, or at its last practice fill when no check has priced it."""
+        from ..intraday import CRYPTO_TREND
+        from ..intraday.engine import Log
         from ..markets.crypto import DUST
         from ..markets.crypto_ledger import CryptoPractice
+        start = cfg.execution.simulator_starting_equity_usd
+        empty = {"cash": start, "value": start, "starting_value": start, "positions": [], "orders": []}
         path = workdir / "crypto_practice.sqlite"
         if not path.exists():
-            return []
-        practice = CryptoPractice(path, cfg.assets.crypto, cfg.execution.simulator_starting_equity_usd)
+            return empty
+        practice = CryptoPractice(path, cfg.assets.crypto, start)
         try:
-            _, holdings = practice.state()
+            cash, holdings = practice.state()
             last = {}
             for f in practice.fills(200):
                 last.setdefault(f["symbol"], f)
+            orders = [{"time": from_micros(r[0]).isoformat(), "side": r[1], "symbol": r[2], "notional": r[3], "status": r[4],
+                       "fill": json.loads(r[5]) if r[5] else None}
+                      for r in practice.conn.execute("SELECT created_us, side, symbol, notional, status, fill FROM crypto_practice "
+                                                     "ORDER BY seq DESC LIMIT 200").fetchall()]
         finally:
             practice.conn.close()
-        out = []
+        checked = None
+        if (workdir / "intraday.sqlite").exists():
+            log = Log(workdir / "intraday.sqlite")
+            try:
+                checked = log.latest(CRYPTO_TREND, "check")
+            finally:
+                log.close()
+        prices = (checked or {}).get("prices") or {}
+        rows, value = [], cash
         for sym, q in sorted(holdings.items()):
             if abs(q) <= DUST:
                 continue
             f = last.get(sym) or {}
-            price = f.get("price")
-            out.append({"symbol": sym, "quantity": q, "price": price, "value": q * price if price else None, "price_time": f.get("time")})
+            if prices.get(sym):
+                price, at, how = prices[sym], checked["at"], "latest hourly check"
+            else:
+                price, at, how = f.get("price"), f.get("time"), "last practice fill"
+            rows.append({"symbol": sym, "quantity": q, "price": price, "value": q * price if price else None,
+                         "price_time": at, "price_basis": how})
+            value += q * price if price else 0.0
+        return {"cash": cash, "value": value, "starting_value": start, "positions": rows, "orders": orders}
+
+    def activity(now, crypto: dict) -> list[dict]:
+        """Every trade and every reason for no trade in the last `execution.activity_hours`, newest first."""
+        from datetime import timedelta
+        from ..intraday import INTRADAY_MODELS
+        from ..intraday.engine import Log
+        since = now - timedelta(hours=cfg.execution.activity_hours)
+        out = []
+
+        def add(at, account, kind, text):
+            out.append({"time": at, "account": account, "kind": kind, "text": text})
+        names = {iid: m["symbol"] for iid, m in journal.marks().items()}
+        for p in journal.proposals():
+            names.setdefault(p.instrument_id, p.symbol)
+        for f in journal.fills():
+            if _ts(f["filled_at"]) >= since:
+                verb = {"buy": "Bought", "sell": "Sold", "sell_short": "Sold short"}.get(f["side"], f["side"])
+                add(f["filled_at"], "Stocks", "trade",
+                    f"{verb} {qty_text(f['quantity'])} {names.get(f['asset_id'], f['asset_id'])} at {f['price']:,.2f} USD")
+        for o in crypto["orders"]:
+            if _ts(o["time"]) >= since and o["status"] == "filled":
+                fill = o["fill"] or {}
+                verb = "Bought" if o["side"] == "buy" else "Sold"
+                add(o["time"], "Crypto", "trade", f"{verb} {o['notional']:,.2f} USD of {o['symbol']}"
+                    + (f", {qty_text(fill['quantity'])} at {fill['price']:,.2f} USD" if fill.get("quantity") and fill.get("price") else ""))
+        for p in journal.proposals():
+            if not p.updated_at or _ts(p.updated_at) < since:
+                continue
+            account = "Crypto" if p.model_id in INTRADAY_MODELS and p.instrument_id.startswith("crypto:") else "Stocks"
+            side = {"buy": "buy", "sell": "sell", "sell_short": "short sale"}.get(p.side, p.side)
+            reason = (p.reason or "").split(chr(10))[0]
+            if p.status in ("blocked", "rejected", "expired", "cancelled", "broker_rejected"):
+                add(p.updated_at, account, "no trade", f"{p.symbol} {side} {p.status}" + (f": {reason}" if reason else ""))
+            elif p.status in ("proposed", "approved", "submitted", "resting", "partially_filled", "unknown"):
+                add(p.updated_at, account, "waiting", f"{p.symbol} {side} of {qty_text(p.quantity)} is {p.status.replace('_', ' ')}"
+                    + (f" for the {p.session_date} session" if account == "Stocks" else ""))
+        for r in journal.decision_runs_since(since):
+            if r["forecasts"] == 0:
+                text = "Daily stock decision scored no stocks. The price record is too short, so no stock orders"
+            else:
+                text = f"Daily stock decision scored {r['forecasts']} stocks and proposed {r['proposals']} orders"
+            add(r["ran_at"], "Stocks", "decision", text)
+        if (workdir / "intraday.sqlite").exists():
+            log = Log(workdir / "intraday.sqlite")
+            try:
+                events = log.since(since)
+            finally:
+                log.close()
+            for e in events:
+                account = "Crypto" if "/" in e["symbol"] else "Stocks"
+                if e["event"] in ("no trade", "skip", "no data"):
+                    add(e["at"], account, "no trade", f"{e['symbol']}: {e.get('reason', 'no reason saved')}")
+                elif e["event"] in ("rebalance", "entry", "exit"):
+                    add(e["at"], account, "decision", f"{e['symbol']} {e['event']}: {e.get('reason', '')}")
+        out.sort(key=lambda a: _ts(a["time"]), reverse=True)
         return out
 
     @app.get("/api/home")
@@ -281,6 +369,7 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
         from ..core.timeutil import in_local_window
         now = clock()
         acct = account()
+        crypto = crypto_account()
         hist = journal.equity_history()
         start = cfg.execution.simulator_starting_equity_usd
         prev = hist[-2][1] if len(hist) >= 2 else start
@@ -374,7 +463,16 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             "performance": [{"time": t, "value": v} for t, v in hist],
             "needs_attention": attention, "system_health": health,
             "positions": acct["positions"],
-            "crypto_positions": crypto_positions(),
+            "crypto_positions": crypto["positions"],
+            # Both paper accounts together: the stock simulator and the crypto practice account (D-195).
+            "total": {"value": acct["equity"] + crypto["value"], "starting_value": start + crypto["starting_value"],
+                      "change_since_start": acct["equity"] + crypto["value"] - start - crypto["starting_value"],
+                      "change_since_start_pct": (acct["equity"] + crypto["value"] - start - crypto["starting_value"])
+                                                / (start + crypto["starting_value"]),
+                      "invested": gross + sum(abs(p["value"] or 0.0) for p in crypto["positions"]),
+                      "parts": [{"name": "Stocks", "value": acct["equity"], "starting_value": start},
+                                {"name": "Crypto", "value": crypto["value"], "starting_value": crypto["starting_value"]}]},
+            "activity": activity(now, crypto), "activity_hours": cfg.execution.activity_hours,
             # True when the running scheduler collects data only (make live), so no decision will run.
             "decisions_off": st["scheduler"].get("data_only") is True,
         }

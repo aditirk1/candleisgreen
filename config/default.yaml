@@ -173,6 +173,8 @@ execution:
   # How often make trade looks for a daily decision that did not run (computer off or asleep at 16:30).
   # A missed decision runs as of its own 16:30 data, any time before the next session's order window (D-189).
   missed_decision_check_minutes: 15
+  # How far back the Home activity list reaches: every trade and every no trade reason in this window (D-195).
+  activity_hours: 24
 
 # Continuous trading (Aditi, 2026-12-06): strategies are checked every tick, during US market hours and
 # around the clock for crypto. A strategy trades only when its rule says so. Simulation and paper only.
