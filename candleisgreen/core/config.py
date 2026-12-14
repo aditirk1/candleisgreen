@@ -253,6 +253,18 @@ class CryptoTrendConfig(_Section):
     rebalance_band: float = Field(gt=0, le=1)
 
 
+class FxTrendConfig(_Section):
+    enabled: bool
+    instruments: tuple[str, ...] = Field(min_length=1)
+    lookback_days: int = Field(gt=0)
+    check_every_minutes: int = Field(gt=0)
+    target_weight: float = Field(gt=0, le=1)
+    rebalance_band: float = Field(gt=0, le=1)
+    allow_short: bool
+    week_opens_local: str
+    week_closes_local: str
+
+
 class IntradayConfig(_Section):
     tick_seconds: int = Field(ge=10)
     proposal_ttl_minutes: int = Field(gt=0)
@@ -262,6 +274,7 @@ class IntradayConfig(_Section):
     pdt_max_day_trades_5d: int = Field(ge=0)
     momentum: MomentumConfig
     crypto_trend: CryptoTrendConfig
+    fx_trend: FxTrendConfig
 
 
 class AlpacaSourceConfig(_Section):
@@ -472,6 +485,7 @@ class ForexRiskConfig(_Section):
     max_notional_pct_equity: float = Field(ge=0, le=1)
     max_gross_leverage: float = Field(gt=0, le=1)
     max_spread_pips: float = Field(gt=0)
+    max_price_age_seconds: float = Field(gt=0)
 
 
 class ForexConfig(_Section):
@@ -627,6 +641,13 @@ class AppConfig(_Section):
             raise ValueError("intraday.momentum.target_weight is over the hard position limit")
         if self.intraday.crypto_trend.target_weight * (1 + self.intraday.crypto_trend.rebalance_band) > self.assets.crypto.risk.max_position_pct_equity:
             raise ValueError("intraday.crypto_trend.target_weight plus its band is over the crypto position limit")
+        fx = self.intraday.fx_trend
+        if fx.target_weight * (1 + fx.rebalance_band) > self.assets.forex.risk.max_notional_pct_equity:
+            raise ValueError("intraday.fx_trend.target_weight plus its band is over the forex position limit")
+        if len(fx.instruments) * fx.target_weight * (1 + fx.rebalance_band) > self.assets.forex.risk.max_gross_leverage:
+            raise ValueError("intraday.fx_trend would hold more than the forex gross limit")
+        if not set(fx.instruments) <= set(self.assets.forex.instruments):
+            raise ValueError("intraday.fx_trend.instruments must be on the forex research list")
         if self.sizing.target_weight_per_name > self.risk.hard_limits.max_position_pct_equity:
             raise ValueError("sizing.target_weight_per_name exceeds the hard position limit")
         if not self.sources.alpaca.trading_base_url.startswith("https://paper-api."):

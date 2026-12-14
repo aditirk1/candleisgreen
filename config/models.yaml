@@ -23,6 +23,13 @@ models:
     family: intraday
     data_licenses: [alpaca_market_data]
     note: "Continuous trading, US regular session. Gao, Han, Li and Zhou (2018), Market intraday momentum. Simulator only, no evidence tier"
+  fx_trend:
+    version: "1.0.0"
+    level: A
+    tier: 0
+    family: trend
+    data_licenses: [oanda_practice]
+    note: "Continuous trading, currencies Sunday to Friday. Moskowitz, Ooi and Pedersen (2012), Time series momentum. Forex practice account only, no evidence tier"
   crypto_trend:
     version: "1.0.0"
     level: A

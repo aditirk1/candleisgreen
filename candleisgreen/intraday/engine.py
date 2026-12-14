@@ -4,7 +4,8 @@ Each tick, safe to rerun:
 1. Intraday proposals not approved within `intraday.proposal_ttl_minutes` expire.
 2. During the US regular session: the intraday momentum strategy may propose an entry in its window,
    closes its position before the close, and closes a position carried from an earlier day at once.
-3. Around the clock: the crypto trend strategy checks its pairs every `check_every_minutes`.
+3. Around the clock: the crypto trend strategy checks its pairs every `check_every_minutes`. While the currency
+   market is open, Sunday to Friday, the forex trend strategy does the same for its pairs.
 4. Approved proposals run: stocks through the separate risk service to the internal simulator, the
    same path as daily orders, and crypto through the practice account's own checks.
 
@@ -22,9 +23,9 @@ from typing import Any, Optional
 
 from ..core.config import AppConfig
 from ..core.timeutil import ensure_utc, iso_utc
-from . import CRYPTO_TREND, INTRADAY_MODELS, MOMENTUM
-from .sessions import local_day, previous_session, us_day
-from .strategies import Skip, Want, crypto_rebalance, momentum_entry, momentum_exit, momentum_signal, momentum_times
+from . import CRYPTO_TREND, FX_TREND, INTRADAY_MODELS, MOMENTUM
+from .sessions import fx_open, local_day, previous_session, us_day
+from .strategies import Skip, Want, crypto_rebalance, fx_rebalance, momentum_entry, momentum_exit, momentum_signal, momentum_times
 
 AUTO_MODES = ("auto_simulation", "broker_paper_auto")
 NO_ORDER_MODES = ("research", "teaching")
@@ -42,6 +43,8 @@ class Deps:
     risk: Any = None
     broker: Any = None
     practice: Any = None
+    fx: Any = None
+    fx_practice: Any = None
 
 
 @dataclass
@@ -160,6 +163,8 @@ def tick(now: datetime, workdir: Path, cfg: AppConfig, fake: bool, deps: Optiona
             _momentum(now, workdir, cfg, fake, deps, journal, log, us, auto, res)
         if cfg.intraday.crypto_trend.enabled:
             _crypto(now, workdir, cfg, fake, deps, journal, log, today, auto, res)
+        if cfg.intraday.fx_trend.enabled:
+            _forex(now, workdir, cfg, fake, deps, journal, log, today, auto, res)
     finally:
         journal.close()
         log.close()
@@ -327,11 +332,15 @@ def _crypto(now, workdir, cfg, fake, deps, journal, log, today, auto, res: TickR
 
 
 def _crypto_unavailable(log, now, c, res: TickResult, reason: str) -> None:
-    """Missing crypto data is retried every tick but saved at most once per check interval."""
-    res.skipped.append({"model": CRYPTO_TREND, "symbol": "", "reason": reason})
-    last = log.last(CRYPTO_TREND, "no data")
-    if last is None or now - last >= timedelta(minutes=c.check_every_minutes):
-        log.add(now, CRYPTO_TREND, ",".join(c.symbols), "no data", {"reason": reason})
+    _unavailable(log, now, CRYPTO_TREND, c.symbols, c.check_every_minutes, res, reason)
+
+
+def _unavailable(log, now, model: str, symbols, every_minutes: int, res: TickResult, reason: str) -> None:
+    """Missing market data is retried every tick but saved at most once per check interval."""
+    res.skipped.append({"model": model, "symbol": "", "reason": reason})
+    last = log.last(model, "no data")
+    if last is None or now - last >= timedelta(minutes=every_minutes):
+        log.add(now, model, ",".join(symbols), "no data", {"reason": reason})
 
 
 def _crypto_execute(pending, journal, practice, books, mids, now, res: TickResult) -> None:
@@ -357,3 +366,120 @@ def _crypto_execute(pending, journal, practice, books, mids, now, res: TickResul
             failed = "; ".join(ch["reason"] for ch in out["checks"] if not ch["passed"])[:1000]
             journal.set_status(p.proposal_id, "blocked", "practice:crypto", now, failed or out["status"], p.proposal_id)
         res.executed.setdefault(CRYPTO_TREND, {})[p.proposal_id] = out["status"]
+
+
+def _fx_api(cfg: AppConfig):
+    """The read-only OANDA practice client. Raises when the token is missing or the license is not yet confirmed."""
+    from ..core.licenses import load_licenses
+    from ..sources.oanda import LICENSE, OandaPractice, transport_from_env
+    transport, account = transport_from_env(cfg.assets.forex)
+    load_licenses().assert_use([LICENSE], "paper_trading")
+    return OandaPractice(transport, account, cfg.assets.forex)
+
+
+def _fx_practice(workdir: Path, cfg: AppConfig):
+    from ..markets.fx_ledger import FxPractice
+    return FxPractice(workdir / "fx_practice.sqlite", cfg.assets.forex, cfg.execution.simulator_starting_equity_usd)
+
+
+def fx_quotes(pricing: dict, now: datetime, cfg: AppConfig) -> dict[str, dict]:
+    """Prices OANDA marks tradeable and that are no older than `assets.forex.risk.max_price_age_seconds`."""
+    from ..core.timeutil import parse_rfc3339
+    out = {}
+    for inst, p in pricing.items():
+        try:
+            age = (ensure_utc(now) - parse_rfc3339(p["time"])).total_seconds() if p.get("time") else None
+        except (TypeError, ValueError):
+            age = None
+        if p.get("tradeable") and age is not None and -2 <= age <= cfg.assets.forex.risk.max_price_age_seconds:
+            out[inst] = {**p, "mid": (p["bid"] + p["ask"]) / 2}
+    return out
+
+
+def _forex(now, workdir, cfg, fake, deps, journal, log, today, auto, res: TickResult) -> None:
+    """Currency trend in the forex practice account. Prices from OANDA practice, fills simulated here."""
+    from ..markets import fx_ledger
+    from ..markets.forex import ConversionError, usd_per_quote
+    f = cfg.intraday.fx_trend
+    if fake and deps.fx is None:
+        res.skipped.append({"model": FX_TREND, "symbol": "", "reason": "no offline currency market"})
+        return
+    pending = [p for p in journal.proposals(status="approved") if p.model_id == FX_TREND]
+    last = log.last(FX_TREND, "check")
+    due = last is None or now - last >= timedelta(minutes=f.check_every_minutes)
+    if not due and not pending:
+        return
+    if not fx_open(now, cfg):
+        closed = log.last(FX_TREND, "closed")
+        if closed is None or (last is not None and closed < last):          # once per closed period
+            log.add(now, FX_TREND, ",".join(f.instruments), "closed",
+                    {"reason": f"the currency market is closed until {f.week_opens_local} New York time"})
+        res.skipped.append({"model": FX_TREND, "symbol": "", "reason": "currency market closed"})
+        return
+    try:
+        api = deps.fx or _fx_api(cfg)
+    except Exception as exc:  # noqa: BLE001  missing token or unconfirmed license: shown on Home, not logged each hour
+        res.skipped.append({"model": FX_TREND, "symbol": "", "reason": f"OANDA practice not set up ({exc})"})
+        return
+    practice = deps.fx_practice or _fx_practice(workdir, cfg)
+    try:
+        quotes = fx_quotes(api.pricing(), now, cfg)
+    except Exception as exc:  # noqa: BLE001
+        _unavailable(log, now, FX_TREND, f.instruments, f.check_every_minutes, res, f"currency prices not available ({type(exc).__name__})")
+        return
+    mids = {i: q["mid"] for i, q in quotes.items()}
+    _fx_execute(pending, journal, practice, quotes, mids, now, res)
+    if not due:
+        return
+    sim = practice.simulator()
+    acct = fx_ledger.value(practice, mids)
+    active = {p.symbol for p in journal.proposals(status="proposed") if p.model_id == FX_TREND}
+    for inst in f.instruments:
+        units = sim.positions.get(inst, (0.0, 0.0))[0]
+        q = quotes.get(inst)
+        if q is None:
+            log.add(now, FX_TREND, inst, "no trade", {"reason": "no tradeable price from OANDA right now"})
+            continue
+        try:
+            closes = api.daily_mid_closes(inst, now - timedelta(days=f.lookback_days + 7), now - timedelta(days=f.lookback_days))
+            past = closes[-1][1] if closes else None
+        except Exception as exc:  # noqa: BLE001
+            log.add(now, FX_TREND, inst, "no trade", {"reason": f"the close a year ago is not available ({type(exc).__name__})"})
+            continue
+        try:
+            per_unit = q["mid"] * usd_per_quote(inst, q["mid"], mids)
+        except ConversionError:
+            per_unit = None
+        out, why = fx_rebalance(inst, now, f, q["mid"], past, units, acct, per_unit)
+        if isinstance(out, Want) and inst in active:
+            log.add(now, FX_TREND, inst, "no trade", {"reason": why + ". An order for this pair already waits"})
+        elif isinstance(out, Want):
+            pid = _propose(journal, out, f"fx:{inst}", today, now, cfg, "system:auto_simulation" if auto else None)
+            res.proposed.append({"model": FX_TREND, "symbol": inst, "side": out.side, "quantity": out.quantity, "proposal_id": pid})
+            log.add(now, FX_TREND, inst, "rebalance", {"reason": why, "signal": out.signal})
+        else:
+            if isinstance(out, Skip):
+                res.skipped.append({"model": FX_TREND, "symbol": inst, "reason": why})
+            log.add(now, FX_TREND, inst, "no trade", {"reason": why})
+    log.add(now, FX_TREND, ",".join(f.instruments), "check", {"account_value": acct, "prices": mids})
+    if auto:
+        _fx_execute([p for p in journal.proposals(status="approved") if p.model_id == FX_TREND],
+                    journal, practice, quotes, mids, now, res)
+
+
+def _fx_execute(pending, journal, practice, quotes, mids, now, res: TickResult) -> None:
+    for p in pending:
+        q = quotes.get(p.symbol)
+        if q is None:
+            journal.set_status(p.proposal_id, "blocked", "system:intraday", now, "no tradeable OANDA price")
+            res.executed.setdefault(FX_TREND, {})[p.proposal_id] = "blocked"
+            continue
+        units = p.quantity if p.side == "buy" else -p.quantity
+        out = practice.order(p.proposal_id, p.symbol, units, q["bid"], q["ask"], now, mids)
+        if out["status"] == "filled":
+            journal.set_status(p.proposal_id, "filled", "practice:forex", now,
+                               f"filled in the forex practice account at {out['fill']['price']}", p.proposal_id)
+        else:
+            failed = "; ".join(c["reason"] for c in out["checks"] if not c["passed"])[:1000]
+            journal.set_status(p.proposal_id, "blocked", "practice:forex", now, failed or out["status"], p.proposal_id)
+        res.executed.setdefault(FX_TREND, {})[p.proposal_id] = out["status"]

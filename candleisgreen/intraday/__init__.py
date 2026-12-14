@@ -7,4 +7,5 @@ checks. No intraday model has an evidence tier, so both run in the simulator onl
 """
 MOMENTUM = "intraday_momentum"
 CRYPTO_TREND = "crypto_trend"
-INTRADAY_MODELS = (MOMENTUM, CRYPTO_TREND)
+FX_TREND = "fx_trend"
+INTRADAY_MODELS = (MOMENTUM, CRYPTO_TREND, FX_TREND)

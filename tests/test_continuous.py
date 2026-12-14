@@ -278,7 +278,7 @@ def test_the_orders_screen_shows_continuous_trading_and_home_flags_waiting_propo
     ex = api.get("/api/execution").json()
     c = ex["continuous"]
     assert c["us_phase"] == "regular" and len(c["approval_queue"]) == 1 and c["approval_queue"][0]["symbol"] == "BIGX"
-    assert {s["model"] for s in c["strategies"]} == {MOMENTUM, CRYPTO_TREND} and "Gao" in c["strategies"][0]["source"]
+    assert {s["model"] for s in c["strategies"]} == {MOMENTUM, CRYPTO_TREND, "fx_trend"} and "Gao" in c["strategies"][0]["source"]
     assert all(r["model"].split()[0] != MOMENTUM for r in ex["approval_queue"])                  # kept out of the daily queue
     texts = [a["text"] for a in api.get("/api/home").json()["needs_attention"]]
     assert any("continuous trading proposals wait" in t for t in texts)

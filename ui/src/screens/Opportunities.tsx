@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { getJSON } from "../api";
 import { vendorName } from "../labels";
-import { pct, qty, sideLabel, signed } from "../format";
+import { pct, qty, sideLabel, signalText, signed } from "../format";
 import { Term } from "../guide";
 import { Ticker, useStock } from "../stock";
 import { useMode } from "../theme";
 
 type Metrics = { change_1m: number | null; change_1y: number | null; volatility_annual: number | null; median_dollar_volume_20d: number | null; price: number | null; as_of: string | null; source: string | null };
-type Row = { proposal_id: string; symbol: string; side: string; quantity: number; signal_strength: number | null; model: string; tier: number | null; status: string; direction?: string; horizon?: string; metrics?: Metrics };
+type Row = { proposal_id: string; symbol: string; side: string; quantity: number; signal_strength: number | null; signal_kind?: string; model: string; tier: number | null; status: string; direction?: string; horizon?: string; metrics?: Metrics };
 type Data = { session_date: string | null; venue: string; rows: Row[]; note?: string };
 type Sort = "signal" | "symbol" | "change_1y";
 
@@ -51,7 +51,7 @@ export function OpportunitiesScreen({ tick }: { tick: number; onReason: (symbol:
                 onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(r.symbol); } }}
                 aria-label={`${r.symbol}, ${sideLabel(r.side)} ${qty(r.quantity)}. Open evidence`}>
                 <td><Ticker symbol={r.symbol} /></td><td>{sideLabel(r.side)} {qty(r.quantity)}</td>
-                <td className="num">{r.signal_strength === null ? "NOT AVAILABLE" : r.signal_strength.toFixed(2)}</td>
+                <td className="num">{signalText(r.signal_strength, r.signal_kind)}</td>
                 <td className={`num ${m1.cls}`}>{m1.text}</td><td className={`num ${m12.cls}`}>{m12.text}</td>
                 {mode === "advanced" && <><td className="num">{r.metrics?.volatility_annual == null ? "NOT AVAILABLE" : pct(r.metrics.volatility_annual, 0)}</td>
                   <td className="num">{millions(r.metrics?.median_dollar_volume_20d)}</td><td>{r.tier ?? "NOT AVAILABLE"}</td></>}

@@ -40,6 +40,14 @@ The server secrets template in `deploy/install.sh` now lists the OANDA keys.
 
 Also on 2026-12-10, at Aditi's request: `execution.mode` is `auto_simulation` (D-186), so orders go to the internal simulators without approval, still through the risk service. Crypto stays on with smaller limits (D-187): 0.5% per coin target, at most 1% in one coin, 2% in all crypto, no trade above a 25 basis point spread.
 
+### Currencies, company news and the crypto signal, 2026-12-14
+
+| What | Change |
+| --- | --- |
+| Currency paper trading (D-196) | Six major pairs, checked hourly Sunday 17:00 to Friday 17:00 New York time, in a separate forex practice account priced from OANDA practice. No order goes to OANDA. Waits for two things from Aditi: a free OANDA practice token and account ID (`make keys`), and her decision on the OANDA license (sections 3.1 and 3.2 quoted in `config/licenses.yaml`). Home says which is missing |
+| Company news (D-197) | SEC's live 8-K feed: every listed company's earnings, deals and distress filings, minutes after filing |
+| Crypto signal | Shown as the past 7-day return in percent. It was a small fraction rounded to 0.00 |
+
 ### One account and an activity list, 2026-12-14
 
 Home's account value is now both paper accounts together: the stock simulator and the crypto practice account, 100,000 USD each at the start (D-195). Under it Home lists every trade and every reason for no trade in the last 24 hours: stock fills, crypto fills, blocked or expired orders with the risk reason, each daily stock decision with how many stocks it scored, and each hourly crypto check per pair (for example "past 7 days -2.00%, hold nothing: 0 USD now, 0 USD target. Already there, no trade"). `make status` shows the same from the terminal.

@@ -129,3 +129,26 @@ def test_templated_headlines_about_different_events_stay_separate():
     assert not same_story("Minutes of the Federal Open Market Committee, October 27-28, 2026",
                           "Minutes of the Federal Open Market Committee, September 15-16, 2026", 0.6)
     assert same_story("SEC Charges Acme Corp. With Fraud", "SEC charges Acme Corp. with fraud", 0.6)
+
+
+def test_sec_8k_atom_entries_become_company_headlines_ranked_by_what_was_reported():
+    """Shape of SEC EDGAR's current 8-K Atom feed as documented on its browse-edgar page. Values invented."""
+    from datetime import datetime, timezone
+    from candleisgreen.core.config import load_config
+    from candleisgreen.news_insight import classify, load_rules
+    from candleisgreen.sources.rss import parse_feed
+    xml = b"""<?xml version="1.0" encoding="ISO-8859-1" ?>
+<feed xmlns="http://www.w3.org/2005/Atom"><title>Latest Filings</title>
+<entry><title>8-K - EXAMPLE DEVICES INC (0000123456) (Filer)</title>
+<link rel="alternate" type="text/html" href="https://www.sec.gov/Archives/edgar/data/123456/000012345626000001-index.htm"/>
+<summary type="html"> &lt;b&gt;Filed:&lt;/b&gt; 2026-12-14 &lt;b&gt;AccNo:&lt;/b&gt; 0000123456-26-000001 &lt;b&gt;Size:&lt;/b&gt; 300 KB&lt;br&gt;Item 2.02: Results of Operations and Financial Condition&lt;br&gt;Item 9.01: Financial Statements and Exhibits</summary>
+<updated>2026-12-14T16:05:12-05:00</updated><category scheme="https://www.sec.gov/" label="form type" term="8-K"/>
+<id>urn:tag:sec.gov,2008:accession-number=0000123456-26-000001</id></entry>
+</feed>"""
+    cfg = load_config()
+    feed = next(f for f in cfg.news.feeds if f.name == "sec_8k")
+    [item] = parse_feed(xml, feed, datetime(2026, 12, 14, 22, tzinfo=timezone.utc), 500)
+    assert item["title"] == "EXAMPLE DEVICES INC: Results of Operations and Financial Condition, Financial Statements and Exhibits (8-K)"
+    assert item["published_at"] == datetime(2026, 12, 14, 21, 5, 12, tzinfo=timezone.utc)
+    assert item["guid"].endswith("0000123456-26-000001") and item["link"].endswith("-index.htm")
+    assert classify(item["title"], load_rules())["id"] == "earnings"

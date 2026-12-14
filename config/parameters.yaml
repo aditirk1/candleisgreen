@@ -150,6 +150,15 @@ parameters:
   intraday.crypto_trend.lookback_days: {basis: provisional, review: "Liu and Tsyvinski 2021 find one-week time-series momentum"}
   intraday.crypto_trend.check_every_minutes: {basis: provisional, review: "The signal is weekly, so hourly checks are enough"}
   intraday.crypto_trend.target_weight: {basis: provisional, review: "Must stay under the crypto position limit"}
+  intraday.fx_trend.enabled: {basis: provisional, review: "Aditi asked for currency paper trading on 2026-12-14 (D-196). Forex practice account only"}
+  intraday.fx_trend.instruments: {basis: provisional, review: "The six most traded pairs against the US dollar"}
+  intraday.fx_trend.lookback_days: {basis: provisional, review: "Moskowitz, Ooi and Pedersen 2012 use the past 12 months"}
+  intraday.fx_trend.check_every_minutes: {basis: provisional, review: "The signal is monthly, so hourly checks are enough"}
+  intraday.fx_trend.target_weight: {basis: provisional, review: "Must stay under the forex position limit, and all pairs together under the gross limit"}
+  intraday.fx_trend.rebalance_band: {basis: provisional, review: "Stops small rebalances that only pay the spread"}
+  intraday.fx_trend.allow_short: {basis: provisional, review: "Time series momentum goes short a falling currency. Selling a pair needs no borrow"}
+  intraday.fx_trend.week_opens_local: {basis: external_fact, source: "OANDA trading hours, Sunday 17:00 New York time (developer.oanda.com)", as_of: "2026-12-14"}
+  intraday.fx_trend.week_closes_local: {basis: external_fact, source: "OANDA trading hours, Friday 17:00 New York time (developer.oanda.com)", as_of: "2026-12-14"}
   intraday.crypto_trend.rebalance_band: {basis: provisional, review: "Stops small rebalances that only pay fees"}
   execution.mode: {basis: safeguard, change_policy: "Aditi approves. Restart the website and scheduler after a change", review: "The one mode setting. The website, scheduler and jobs all read it. Auto simulation since 2026-12-10 (D-186): simulator orders run without approval, inside the risk limits. Broker paper modes need the read-only account check first"}
   execution.live_trading_enabled: {basis: safeguard, change_policy: Must stay false. The loader rejects any other value}
@@ -287,6 +296,7 @@ parameters:
   assets.forex.max_candles_per_request: {basis: external_fact, source: "https://developer.oanda.com/rest-live-v20/pricing-ep/ candles count maximum 5000", as_of: "2026-11-28"}
   assets.forex.risk.max_notional_pct_equity: {basis: safeguard, change_policy: Aditi approves}
   assets.forex.risk.max_gross_leverage: {basis: safeguard, change_policy: Aditi approves. Nothing is borrowed to trade}
+  assets.forex.risk.max_price_age_seconds: {basis: safeguard, change_policy: "Aditi approves. Prices for the major pairs change every second while the market is open"}
   assets.forex.risk.max_spread_pips: {basis: provisional, review: Revisit with measured OANDA practice spreads by hour}
 
   assets.futures.cot_release_weekday_offset_days: {basis: external_fact, source: "https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm: published Friday using the preceding Tuesday's data", as_of: "2026-11-28"}

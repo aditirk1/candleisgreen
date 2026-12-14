@@ -39,3 +39,10 @@ export const MODE_LABELS: Record<string, string> = {
 
 const SIDES: Record<string, string> = { buy: "▲ Buy", sell: "▼ Sell", sell_short: "▼ Sell short", buy_to_cover: "▲ Buy to cover" };
 export function sideLabel(side: string): string { return SIDES[side] ?? side; }
+
+/** A signal as text: a past return in percent for the crypto and forex rules, otherwise a score. */
+export function signalText(value: number | null | undefined, kind?: string): string {
+  if (value === null || value === undefined) return "NOT AVAILABLE";
+  if (kind === "past_return") return `${value >= 0 ? "+" : ""}${(value * 100).toFixed(2)}% past return`;
+  return value.toFixed(2);
+}

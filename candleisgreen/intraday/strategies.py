@@ -10,12 +10,13 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional
 
-from ..core.config import CryptoTrendConfig, MomentumConfig
-from . import CRYPTO_TREND, MOMENTUM
+from ..core.config import CryptoTrendConfig, FxTrendConfig, MomentumConfig
+from . import CRYPTO_TREND, FX_TREND, MOMENTUM
 from .sessions import UsDay
 
 MOMENTUM_SOURCE = "Gao, Han, Li and Zhou (2018), Market intraday momentum, Journal of Financial Economics 129(2)"
 CRYPTO_SOURCE = "Liu and Tsyvinski (2021), Risks and Returns of Cryptocurrency, Review of Financial Studies 34(6)"
+FX_SOURCE = "Moskowitz, Ooi and Pedersen (2012), Time series momentum, Journal of Financial Economics 104(2)"
 
 
 @dataclass(frozen=True)
@@ -105,3 +106,29 @@ def crypto_rebalance(symbol: str, now: datetime, cfg: CryptoTrendConfig, mid: Op
     why = (f"past {cfg.lookback_days} days {signal:+.2%}, "
            + ("hold the target" if signal > 0 else "hold nothing") + f": {current:,.0f} USD now, {target:,.0f} USD target")
     return Want(CRYPTO_TREND, symbol, side, qty, signal, "rebalance", f"{CRYPTO_TREND}:{symbol}:{now:%Y%m%dT%H%M}", why)
+
+
+def fx_rebalance(instrument: str, now: datetime, cfg: FxTrendConfig, mid: Optional[float], past_close: Optional[float],
+                 units: float, account_value: Optional[float], usd_per_unit: Optional[float]) -> tuple[Want | Skip | None, str]:
+    """Hold `target_weight` of the forex practice account in a pair, long after a rising past year and short after a
+    falling one (or nothing, if shorts are off). Returns the decision and a plain reason, also when nothing trades.
+    `usd_per_unit` is the US dollar value of one unit of the pair's first currency."""
+    if not mid or not past_close or not usd_per_unit or account_value is None or account_value <= 0:
+        why = "no fresh price, no close from a year ago or no account value"
+        return Skip(FX_TREND, instrument, why), why
+    signal = mid / past_close - 1.0
+    direction = 1 if signal > 0 else (-1 if signal < 0 and cfg.allow_short else 0)
+    target_usd = direction * cfg.target_weight * account_value
+    target_units = round(target_usd / usd_per_unit)
+    delta = target_units - units
+    held_usd = units * usd_per_unit
+    hold = {1: "hold it long", -1: "hold it short", 0: "hold nothing"}[direction]
+    why = (f"past {cfg.lookback_days} days {signal:+.2%}, {hold}: {held_usd:+,.0f} USD now, {target_usd:+,.0f} USD target")
+    if direction == 0 and units:
+        delta = -units
+    elif abs(delta) * usd_per_unit < cfg.rebalance_band * cfg.target_weight * account_value:
+        return None, why + (". Already there, no trade" if abs(delta) * usd_per_unit < 1 else ". Close enough to the target, no trade")
+    if delta == 0:
+        return None, why + ". Already there, no trade"
+    side = "buy" if delta > 0 else "sell"
+    return Want(FX_TREND, instrument, side, float(abs(delta)), signal, "rebalance", f"{FX_TREND}:{instrument}:{now:%Y%m%dT%H%M}", why), why

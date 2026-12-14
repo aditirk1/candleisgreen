@@ -263,11 +263,30 @@ def test_home_adds_both_paper_accounts_and_lists_every_trade_and_no_trade_reason
     crypto = home["total"]["parts"][1]["value"]
     assert abs(crypto - (out["cash"] + qty * 70000.0)) < 1e-6
     assert abs(home["total"]["value"] - (home["account"]["value"] + crypto)) < 1e-6
+    assert not home["fx_positions"] and any("OANDA practice token" in n["text"] for n in home["needs_attention"])
     texts = [(a["account"], a["kind"], a["text"]) for a in home["activity"]]
     assert texts[0] == ("Crypto", "no trade", "ETH/USD: past 7 days -2.00%, hold nothing")       # newest first
     assert any(k == "trade" and t.startswith("Bought 500.00 USD of BTC/USD") for _, k, t in texts)
     assert any(a == "Stocks" and "scored no stocks" in t for a, _, t in texts)
     assert not any("too old" in t for _, _, t in texts)
+
+
+def test_home_adds_the_forex_practice_account_once_it_has_traded(tmp_path):
+    from datetime import timedelta
+    from candleisgreen.markets.fx_ledger import FxPractice
+    from tests.test_fx_trading import MIDS, TUESDAY
+    env = build_env(tmp_path, "auto_simulation")
+    env.store.close()
+    start = env.cfg.execution.simulator_starting_equity_usd
+    fx = FxPractice(tmp_path / "fx_practice.sqlite", env.cfg.assets.forex, start)
+    assert fx.order("f-1", "USD_JPY", -2000, 149.99, 150.01, TUESDAY, MIDS)["status"] == "filled"
+    fx.close()
+    api = TestClient(create_app(tmp_path, "http://127.0.0.1:9", env.cfg, clock=lambda: TUESDAY + timedelta(minutes=5)))
+    home = api.get("/api/home").json()
+    assert [p["name"] for p in home["total"]["parts"]] == ["Stocks", "Crypto", "Forex"] and home["total"]["starting_value"] == 3 * start
+    [row] = home["fx_positions"]
+    assert row["symbol"] == "USD_JPY" and row["quantity"] == -2000 and row["value"] == -2000
+    assert ("Forex", "trade", "Sold 2,000 USD against JPY at 149.99") in [(a["account"], a["kind"], a["text"]) for a in home["activity"]]
 
 
 def test_home_says_when_the_price_record_is_too_short_for_stock_decisions(tmp_path, monkeypatch):

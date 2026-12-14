@@ -211,6 +211,22 @@ intraday:
     target_weight: 0.005
     # Trade only when the holding is this fraction of the target away from it, so the position is not churned.
     rebalance_band: 0.25
+  # Moskowitz, Ooi and Pedersen (2012), Time series momentum, Journal of Financial Economics 104(2).
+  # A currency's past 12-month return predicts its next month, long or short. Checked every hour while the
+  # currency market is open, Sunday 17:00 to Friday 17:00 New York time. Trades in the forex practice account,
+  # priced from OANDA practice bid and ask, simulated here. No order is sent to OANDA (D-133, D-196).
+  fx_trend:
+    enabled: true
+    instruments: [EUR_USD, GBP_USD, USD_JPY, AUD_USD, USD_CAD, USD_CHF]
+    lookback_days: 365
+    check_every_minutes: 60
+    # 2% of the account per pair, long or short. Six pairs at most 12% gross.
+    target_weight: 0.02
+    rebalance_band: 0.25
+    allow_short: true
+    # OANDA's trading week, New York time.
+    week_opens_local: "Sun 17:00"
+    week_closes_local: "Fri 17:00"
 
 sources:
   alpaca:
@@ -359,6 +375,9 @@ news:
     - {name: sec_press, url: "https://www.sec.gov/news/pressreleases.rss", license: us_government_public}
     - {name: sec_litigation, url: "https://www.sec.gov/enforcement-litigation/litigation-releases/rss", license: us_government_public}
     - {name: fed_press, url: "https://www.federalreserve.gov/feeds/press_all.xml", license: us_government_public}
+    # Company news as it is filed: the latest 8-K current reports on SEC EDGAR (earnings, deals, bankruptcies,
+    # leadership changes). Public, free, read with the SEC contact (D-197).
+    - {name: sec_8k, url: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&company=&dateb=&owner=include&start=0&count=100&output=atom", license: us_government_public}
   cluster_similarity: 0.6
   cluster_window_hours: 72
   live_view_hours: 72
@@ -450,6 +469,8 @@ assets:
       max_notional_pct_equity: 0.10
       max_gross_leverage: 1.0
       max_spread_pips: 3
+      # A price older than this is not traded on.
+      max_price_age_seconds: 60
   futures:
     # CFTC Commitments of Traders: Tuesday positions, released Friday 15:30 ET, holidays delay one or two days.
     cot_release_weekday_offset_days: 3

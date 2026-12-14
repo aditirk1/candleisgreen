@@ -65,9 +65,40 @@ def _clean(text: str, limit: int) -> str:
     return plain[:limit]
 
 
+_ATOM = "{http://www.w3.org/2005/Atom}"
+_FORM = re.compile(r"^(8-K(?:/A)?)\s+-\s+(.+?)\s+\((\d{10})\)\s+\((?:Filer|Subject)\)$")
+_ITEM = re.compile(r"Item (\d\.\d\d):\s*([^<]+?)(?=\s*(?:<br|Item \d|$))")
+
+
+def _atom(root, max_summary: int) -> list[dict]:
+    """Atom entries, as SEC EDGAR's current filings feed sends them. An 8-K headline becomes the company and
+    what it reported, for example "APPLE INC: Results of Operations and Financial Condition (8-K)"."""
+    out = []
+    for e in root.iter(f"{_ATOM}entry"):
+        title = _clean(_text(e, f"{_ATOM}title"), 300)
+        link_el = e.find(f"{_ATOM}link")
+        link = link_el.get("href", "") if link_el is not None else ""
+        raw = _text(e, f"{_ATOM}summary")
+        m = _FORM.match(title)
+        if m:
+            items = [t.strip() for _, t in _ITEM.findall(html.unescape(raw))]
+            title = f"{m.group(2)}: {', '.join(items) if items else 'current report'} ({m.group(1)})"
+        upd = _text(e, f"{_ATOM}updated")
+        try:
+            published = ensure_utc(datetime.fromisoformat(upd)) if upd else None
+        except ValueError:
+            published = None
+        summary = _clean(raw, max_summary)
+        out.append({"guid": _text(e, f"{_ATOM}id") or link or title, "title": title, "link": link, "summary": summary,
+                    "published_at": published, "tickers": tuple(sorted(set(_TICKER.findall(f"{title} {summary}"))))})
+    return out
+
+
 def parse_feed(xml_bytes: bytes, feed: FeedConfig, seen_at: datetime, max_summary: int) -> list[dict]:
-    """RSS 2.0 items. Malformed or hostile XML raises and the feed is skipped."""
+    """RSS 2.0 items or Atom entries. Malformed or hostile XML raises and the feed is skipped."""
     root = SafeET.fromstring(xml_bytes)
+    if root.tag == f"{_ATOM}feed":
+        return _atom(root, max_summary)
     out = []
     for item in root.iter("item"):
         title = _clean(_text(item, "title"), 300)

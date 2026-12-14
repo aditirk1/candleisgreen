@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getJSON } from "../api";
 import { plainReason, vendorName } from "../labels";
 import { PriceChart } from "../chart";
-import { MODE_LABELS, pct, qty, sideLabel, signed, timeET, usd } from "../format";
+import { MODE_LABELS, pct, qty, sideLabel, signalText, signed, timeET, usd } from "../format";
 import { Ticker } from "../stock";
 import { RecordStats } from "../measures";
 import { load, useMode } from "../theme";
@@ -19,8 +19,9 @@ type Home = {
   system_health: { part: string; status: string; detail: string }[];
   positions: Position[];
   crypto_positions?: { symbol: string; quantity: number; price: number | null; value: number | null; price_time: string | null; price_basis?: string }[];
+  fx_positions?: { symbol: string; quantity: number; price: number; average_price: number; value: number | null; price_time: string | null; price_basis: string }[];
   total?: { value: number; starting_value: number; change_since_start: number; change_since_start_pct: number; invested: number;
-    parts: { name: string; value: number; starting_value: number }[] };
+    parts: { name: string; value: number | null; starting_value: number }[]; unpriced?: string[] };
   activity?: Activity[];
   activity_hours?: number;
 };
@@ -28,7 +29,7 @@ type Activity = { time: string; account: string; kind: string; text: string };
 const KIND_LABEL: Record<string, string> = { trade: "Trade", "no trade": "No trade", waiting: "Waiting", decision: "Decision" };
 const ACTIVITY_SHOWN = 15;
 type Story = { cluster_id: string; headline: string; first_usable_at: string; story_time?: string; tickers: string[]; category: { label: string } | null; rank: { materiality: string; score: number } };
-type Opp = { proposal_id: string; symbol: string; side: string; quantity: number; signal_strength: number | null; status: string; direction?: string };
+type Opp = { proposal_id: string; symbol: string; side: string; quantity: number; signal_strength: number | null; signal_kind?: string; status: string; direction?: string };
 type Watch = { symbol: string; price: number | null; change: number | null; status: string };
 const MIN_POINTS = 5;
 const ICON: Record<string, string> = { critical: "▲", action: "●", info: "○" };
@@ -68,7 +69,7 @@ export function HomeScreen({ tick, onGo }: { tick: number; onGo: (screen: string
 
       <section className="summary" aria-label="Account summary">
         <div className="metric main"><div className="label">Account value (USD)</div><div className="value">{usd(t.value)}</div>
-          {t.parts.length > 0 && <div className="label">{t.parts.map((p) => `${p.name} ${usd(p.value)}`).join(", ")}</div>}</div>
+          {t.parts.length > 0 && <div className="label">{t.parts.map((p) => `${p.name} ${p.value === null ? "not priced" : usd(p.value)}`).join(", ")}</div>}</div>
         <div className="metric"><div className="label">Profit and loss since start (USD)</div><div className={`value ${total.cls}`}>{total.text}</div>
           <div className="label">{pct(t.change_since_start_pct, 2)}% of {usd(t.starting_value)}</div></div>
         <div className="metric"><div className="label">Stocks since last decision (USD)</div><div className={`value ${last.cls}`}>{last.text}</div></div>
@@ -117,7 +118,7 @@ export function HomeScreen({ tick, onGo }: { tick: number; onGo: (screen: string
           <table><thead><tr><th>Ticker</th><th>Proposal</th><th className="num">Signal strength</th><th>Status</th></tr></thead>
             <tbody>{top.map((r) => (
               <tr key={r.proposal_id}><td><Ticker symbol={r.symbol} /></td><td>{sideLabel(r.side)} {qty(r.quantity)}</td>
-                <td className="num">{r.signal_strength?.toFixed(2) ?? "NOT AVAILABLE"}</td><td>{r.status}</td></tr>))}
+                <td className="num">{signalText(r.signal_strength, r.signal_kind)}</td><td>{r.status}</td></tr>))}
             </tbody></table>)}
         <button className="link" onClick={() => onGo("opportunities")}>All opportunities</button>
       </section>
@@ -131,7 +132,7 @@ export function HomeScreen({ tick, onGo }: { tick: number; onGo: (screen: string
               </tbody></table>)}
         </section>
         <section className="panel"><h2>Positions</h2>
-          {h.positions.length === 0 && !(h.crypto_positions ?? []).length ? <p className="muted">No positions.</p> : (
+          {h.positions.length === 0 && !(h.crypto_positions ?? []).length && !(h.fx_positions ?? []).length ? <p className="muted">No positions.</p> : (
             <table><thead><tr><th>Ticker</th><th className="num">Quantity</th><th className="num">Value (USD)</th><th className="num">Share of total (%)</th></tr></thead>
               <tbody>{h.positions.map((p) => (
                 <tr key={p.instrument_id} title={`Price source: ${vendorName(p.price_source)}`}><td><Ticker symbol={p.symbol} /></td><td className="num">{qty(p.quantity)}</td>
@@ -140,6 +141,11 @@ export function HomeScreen({ tick, onGo }: { tick: number; onGo: (screen: string
                   <tr key={c.symbol} title={c.price_time ? `Valued at the ${c.price_basis ?? "last practice fill"} price, ${timeET(c.price_time)}` : "No price recorded"}><td>{c.symbol}, crypto</td>
                     <td className="num">{qty(c.quantity)}</td><td className="num">{c.value === null ? "NOT AVAILABLE" : usd(c.value)}</td>
                     <td className="num">{c.value !== null && t.value ? pct(c.value / t.value) : "NOT AVAILABLE"}</td></tr>))}
+                {(h.fx_positions ?? []).map((f) => (
+                  <tr key={f.symbol} title={`Entered at ${f.average_price}, valued at the ${f.price_basis} price ${f.price}${f.price_time ? `, ${timeET(f.price_time)}` : ""}`}>
+                    <td>{f.symbol.replace("_", "/")}, forex</td><td className="num">{qty(f.quantity)}</td>
+                    <td className="num">{f.value === null ? "NOT AVAILABLE" : usd(f.value)}</td>
+                    <td className="num">{f.value !== null && t.value ? pct(f.value / t.value) : "NOT AVAILABLE"}</td></tr>))}
               </tbody></table>)}
         </section>
       </div>

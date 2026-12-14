@@ -53,3 +53,23 @@ def previous_session(day: date) -> date:
     while not is_trading_day(d):
         d -= timedelta(days=1)
     return d
+
+
+_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def _week_minute(spec: str) -> int:
+    """'Sun 17:00' as minutes after Monday 00:00."""
+    day, hm = spec.split()
+    h, m = hm.split(":")
+    return _DAYS.index(day) * 1440 + int(h) * 60 + int(m)
+
+
+def fx_open(now: datetime, cfg: AppConfig) -> bool:
+    """Whether the currency market is in its trading week, Sunday evening to Friday evening New York time.
+    Holidays inside the week show up as prices OANDA marks not tradeable."""
+    f = cfg.intraday.fx_trend
+    local = ensure_utc(now).astimezone(ZoneInfo(cfg.assets.forex.alignment_timezone))
+    minute = local.weekday() * 1440 + local.hour * 60 + local.minute
+    opens, closes = _week_minute(f.week_opens_local), _week_minute(f.week_closes_local)
+    return minute >= opens or minute < closes if opens > closes else opens <= minute < closes

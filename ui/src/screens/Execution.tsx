@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { Continuous, Execution, getJSON, OrderRow, post } from "../api";
 import { modelName, plainReason } from "../labels";
-import { qty, sideLabel, timeET, usd } from "../format";
+import { qty, sideLabel, signalText, timeET, usd } from "../format";
 
 function Orders({ rows, actions }: { rows: OrderRow[]; actions?: (r: OrderRow) => ReactElement }) {
   if (rows.length === 0) return <p className="muted">None</p>;
@@ -9,7 +9,7 @@ function Orders({ rows, actions }: { rows: OrderRow[]; actions?: (r: OrderRow) =
     <table><thead><tr><th>Ticker</th><th>Side</th><th className="num">Shares</th><th className="num">Signal</th><th>Model</th><th>Status</th><th>Reason</th>{actions && <th>Action</th>}</tr></thead>
       <tbody>{rows.map((r) => (
         <tr key={r.proposal_id}><td>{r.symbol}</td><td>{sideLabel(r.side)}</td><td className="num">{qty(r.quantity)}</td>
-          <td className="num">{r.signal_strength === null ? "NOT AVAILABLE" : r.signal_strength.toFixed(2)}</td>
+          <td className="num">{signalText(r.signal_strength, /^(crypto_trend|fx_trend)\b/.test(r.model) ? "past_return" : "score")}</td>
           <td className="muted">{modelName(r.model)}</td><td>{r.status.replace(/_/g, " ")}</td><td className="muted" title={plainReason(r.reason)}>{plainReason(r.reason.split("\n")[0])}</td>
           {actions && <td>{actions(r)}</td>}</tr>))}
       </tbody></table>
@@ -26,12 +26,12 @@ const PHASES: Record<string, string> = {
 function ContinuousPanel({ c, actions }: { c: Continuous; actions: (r: OrderRow) => ReactElement }) {
   return (
     <section className="panel"><h2>Continuous trading</h2>
-      <p>US market now: {PHASES[c.us_phase] ?? c.us_phase}. Crypto is checked around the clock.</p>
+      <p>US market now: {PHASES[c.us_phase] ?? c.us_phase}. Crypto is checked around the clock, currencies Sunday evening to Friday evening.</p>
       <p className="muted">{c.last_tick ? `Last check ${timeET(c.last_tick)}, ${c.tick_status.replace(/_/g, " ")}` : "Not running. Start it with make trade"}. {c.evidence}.</p>
       <table><thead><tr><th>Strategy</th><th>Market</th><th>Rule</th><th>Account</th><th>Source</th></tr></thead>
         <tbody>{c.strategies.map((s) => (
           <tr key={s.model}><td>{modelName(s.model)}{s.enabled ? "" : " (off)"}</td><td>{s.market}</td><td className="muted">{s.rule}</td>
-            <td className="muted">{s.account}</td><td className="muted">{s.source}</td></tr>))}
+            <td className="muted">{s.account}{s.setup ? <><br /><span className="sev-info">{s.setup}</span></> : null}</td><td className="muted">{s.source}</td></tr>))}
         </tbody></table>
       <h2>Intraday momentum on past data</h2>
       {c.history_test && c.history_test.mean_bps !== undefined ? (

@@ -15,6 +15,28 @@ ranking:
   routine_penalty: 3.0
   routine_phrases: [challenge winners, seminar, roundtable, outreach, advisory committee to discuss, small business advisory committee, conference, webinar, fiscal year, annual results, examination priorities, exam handbook, announces new, schedule of, tentative schedule, survey of consumer finances]
 categories:
+  # Company reports filed on SEC form 8-K. Item names are the SEC's own.
+  - id: earnings
+    label: Earnings
+    match: [Results of Operations and Financial Condition]
+    what_it_is: A company reporting its quarterly or annual results
+    can_affect: The company's stock, mostly when results differ from what was expected
+    weight: 3.0
+    hypothesis: Stocks keep drifting in the direction of an earnings surprise for weeks after the report
+  - id: company_deal
+    label: Company deal
+    match: [Completion of Acquisition or Disposition of Assets, Entry into a Material Definitive Agreement]
+    what_it_is: A company buying or selling a business, or signing a major contract
+    can_affect: The company's stock and the other party's
+    weight: 3.0
+    hypothesis: An acquirer's stock falls and the target's rises on announcement
+  - id: distress
+    label: Bankruptcy or default
+    match: [Bankruptcy or Receivership, Triggering Events That Accelerate or Increase a Direct Financial Obligation, Notice of Delisting]
+    what_it_is: A company in financial trouble or leaving its exchange
+    can_affect: The company's stock and bonds, often sharply
+    weight: 3.0
+    hypothesis: Stocks of distressed firms keep falling after the filing
   - id: monetary_policy
     label: Interest rates
     match: [FOMC, Federal Open Market Committee, discount rate, federal funds, monetary policy, interest on reserve]

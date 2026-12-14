@@ -65,7 +65,7 @@ licenses:
     description: OANDA v20 API data from your own fxTrade Practice account
     research: unverified
     paper_trading: unverified
-    note: "The API license text is shown when you create a personal access token. It could not be read on 2026-11-28. Read it when you create the token, then mark research permitted if it allows your use"
+    note: "OANDA Corporation API License Agreement, August 2026 (legal.oanda.com/oc/api_license_agreement_oc/en), read on 2026-12-14. 3.1 grants a license to retrieve rates and to create automated trading systems for the Practice environment. 3.2 limits use to Internal Use and forbids showing the rates to any third party. A personal workstation only you see appears to fit. Aditi decides: set research and paper_trading to permitted once she agrees"
   cftc_public_domain:
     description: CFTC Commitments of Traders reports
     research: permitted

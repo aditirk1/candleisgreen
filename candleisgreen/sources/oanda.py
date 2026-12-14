@@ -107,6 +107,17 @@ class OandaPractice:
                 return out
             cursor = parse_rfc3339(rows[-1]["time"]) + timedelta(seconds=1)
 
+    def daily_mid_closes(self, instrument: str, start: datetime, end: datetime) -> list[tuple[datetime, float]]:
+        """(candle end, mid close) of the complete daily candles that end between `start` and `end`."""
+        page = self._get(f"/instruments/{instrument}/candles", {
+            "price": "M", "granularity": "D", "from": iso_utc(start - timedelta(days=1)), "to": iso_utc(end),
+            "dailyAlignment": self.cfg.daily_alignment_hour, "alignmentTimezone": self.cfg.alignment_timezone})
+        out = []
+        for b in to_bars(instrument, page.get("candles") or [], "D", self.cfg):
+            if b.complete and ensure_utc(start) <= b.first_usable_at <= ensure_utc(end):
+                out.append((b.first_usable_at, b.close))
+        return out
+
     def pricing(self) -> dict[str, dict]:
         page = self._get("/pricing", {"instruments": ",".join(self.cfg.instruments)})
         out = {}

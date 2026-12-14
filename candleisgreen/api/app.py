@@ -305,7 +305,74 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             value += q * price if price else 0.0
         return {"cash": cash, "value": value, "starting_value": start, "positions": rows, "orders": orders}
 
-    def activity(now, crypto: dict) -> list[dict]:
+    def fx_account() -> dict:
+        """The separate forex practice account. Each pair is valued at the price from the latest hourly check,
+        or at its average entry price when no check has priced it."""
+        from ..intraday import FX_TREND
+        from ..intraday.engine import Log
+        from ..markets.forex import ConversionError, notional_usd
+        from ..markets.fx_ledger import FxPractice
+        start = cfg.execution.simulator_starting_equity_usd
+        path = workdir / "fx_practice.sqlite"
+        if not path.exists():
+            return {"cash": start, "value": start, "starting_value": start, "positions": [], "orders": []}
+        practice = FxPractice(path, cfg.assets.forex, start)
+        try:
+            sim, orders = practice.simulator(), practice.orders(200)
+        finally:
+            practice.close()
+        checked = None
+        if (workdir / "intraday.sqlite").exists():
+            log = Log(workdir / "intraday.sqlite")
+            try:
+                checked = log.latest(FX_TREND, "check")
+            finally:
+                log.close()
+        prices = dict((checked or {}).get("prices") or {})
+        mids = {**{i: avg for i, (_, avg) in sim.positions.items()}, **prices}
+        rows = []
+        try:
+            value = sim.equity(mids)
+        except ConversionError:
+            value = None
+        for inst, (units, avg) in sorted(sim.positions.items()):
+            priced = inst in prices
+            try:
+                exposure = notional_usd(inst, units, mids[inst], mids) * (1 if units > 0 else -1)
+            except ConversionError:
+                exposure = None
+            rows.append({"symbol": inst, "quantity": units, "price": mids[inst], "average_price": avg, "value": exposure,
+                         "price_time": checked["at"] if priced else None,
+                         "price_basis": "latest hourly check" if priced else "average entry price"})
+        return {"cash": sim.cash_usd, "value": value, "starting_value": start, "positions": rows, "orders": orders}
+
+    def combined(parts: list[dict]) -> dict:
+        """The sum of the paper accounts. A part without a value (an unpriced holding) is counted at its start
+        and named in `unpriced`, so the total never silently drops it."""
+        value = sum(p["value"] if p["value"] is not None else p["starting_value"] for p in parts)
+        startv = sum(p["starting_value"] for p in parts)
+        return {"value": value, "starting_value": startv, "change_since_start": value - startv,
+                "change_since_start_pct": (value - startv) / startv if startv else 0.0,
+                "invested": sum(p["invested"] for p in parts),
+                "unpriced": [p["name"] for p in parts if p["value"] is None],
+                "parts": [{"name": p["name"], "value": p["value"], "starting_value": p["starting_value"]} for p in parts]}
+
+    def fx_setup() -> Optional[str]:
+        """Why forex practice trading cannot run yet, or None when it can."""
+        import os
+        from ..core.licenses import load_licenses
+        if not cfg.intraday.fx_trend.enabled:
+            return None
+        if not os.environ.get("OANDA_PRACTICE_TOKEN") or not os.environ.get("OANDA_PRACTICE_ACCOUNT_ID"):
+            return ("Currency trading waits for a free OANDA practice token and account ID. "
+                    "Add them with make keys and restart make trade")
+        problems = load_licenses().problems(["oanda_practice"], "research") + load_licenses().problems(["oanda_practice"], "paper_trading")
+        if problems:
+            return ("Currency trading waits for you to confirm OANDA's API license allows your use. "
+                    "The license is marked unverified in config/licenses.yaml")
+        return None
+
+    def activity(now, crypto: dict, fx: dict) -> list[dict]:
         """Every trade and every reason for no trade in the last `execution.activity_hours`, newest first."""
         from datetime import timedelta
         from ..intraday import INTRADAY_MODELS
@@ -329,10 +396,16 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
                 verb = "Bought" if o["side"] == "buy" else "Sold"
                 add(o["time"], "Crypto", "trade", f"{verb} {o['notional']:,.2f} USD of {o['symbol']}"
                     + (f", {qty_text(fill['quantity'])} at {fill['price']:,.2f} USD" if fill.get("quantity") and fill.get("price") else ""))
+        for o in fx["orders"]:
+            if _ts(o["time"]) >= since and o["status"] == "filled":
+                base, quote = o["instrument"].split("_")
+                verb = "Bought" if o["units"] > 0 else "Sold"
+                add(o["time"], "Forex", "trade", f"{verb} {qty_text(abs(o['units']))} {base} against {quote} at {o['fill']['price']}")
         for p in journal.proposals():
             if not p.updated_at or _ts(p.updated_at) < since:
                 continue
-            account = "Crypto" if p.model_id in INTRADAY_MODELS and p.instrument_id.startswith("crypto:") else "Stocks"
+            account = {"crypto": "Crypto", "fx": "Forex"}.get(p.instrument_id.split(":")[0], "Stocks") \
+                if p.model_id in INTRADAY_MODELS else "Stocks"
             side = {"buy": "buy", "sell": "sell", "sell_short": "short sale"}.get(p.side, p.side)
             reason = (p.reason or "").split(chr(10))[0]
             if p.status in ("blocked", "rejected", "expired", "cancelled", "broker_rejected"):
@@ -353,9 +426,10 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             finally:
                 log.close()
             for e in events:
-                account = "Crypto" if "/" in e["symbol"] else "Stocks"
-                if e["event"] in ("no trade", "skip", "no data"):
-                    add(e["at"], account, "no trade", f"{e['symbol']}: {e.get('reason', 'no reason saved')}")
+                account = {"crypto_trend": "Crypto", "fx_trend": "Forex"}.get(e["model"], "Stocks")
+                if e["event"] in ("no trade", "skip", "no data", "closed"):
+                    reason = e.get("reason", "no reason saved")
+                    add(e["at"], account, "no trade", reason[:1].upper() + reason[1:] if "," in e["symbol"] else f"{e['symbol']}: {reason}")
                 elif e["event"] in ("rebalance", "entry", "exit"):
                     add(e["at"], account, "decision", f"{e['symbol']} {e['event']}: {e.get('reason', '')}")
         out.sort(key=lambda a: _ts(a["time"]), reverse=True)
@@ -370,6 +444,9 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
         now = clock()
         acct = account()
         crypto = crypto_account()
+        fx = fx_account()
+        # The forex account joins the total once it can trade or has traded, so an idle setup adds nothing.
+        fx_counts = (workdir / "fx_practice.sqlite").exists() or fx_setup() is None
         hist = journal.equity_history()
         start = cfg.execution.simulator_starting_equity_usd
         prev = hist[-2][1] if len(hist) >= 2 else start
@@ -410,6 +487,9 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
                               "text": f"Stock decisions need about a year of prices for each stock, back to {history_cache['start']}. "
                                       "The record is shorter, so the earlier prices are being collected now. "
                                       "Stock proposals start with the first decision after that"})
+        why_not_fx = fx_setup()
+        if why_not_fx:
+            attention.append({"severity": "info", "screen": "settings", "text": why_not_fx})
         if journal.last_reconciliation() is False:
             attention.append({"severity": "critical", "text": "Broker and journal positions do not match. Trading is paused", "screen": "execution"})
         from ..intraday import INTRADAY_MODELS
@@ -465,24 +545,24 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             "positions": acct["positions"],
             "crypto_positions": crypto["positions"],
             # Both paper accounts together: the stock simulator and the crypto practice account (D-195).
-            "total": {"value": acct["equity"] + crypto["value"], "starting_value": start + crypto["starting_value"],
-                      "change_since_start": acct["equity"] + crypto["value"] - start - crypto["starting_value"],
-                      "change_since_start_pct": (acct["equity"] + crypto["value"] - start - crypto["starting_value"])
-                                                / (start + crypto["starting_value"]),
-                      "invested": gross + sum(abs(p["value"] or 0.0) for p in crypto["positions"]),
-                      "parts": [{"name": "Stocks", "value": acct["equity"], "starting_value": start},
-                                {"name": "Crypto", "value": crypto["value"], "starting_value": crypto["starting_value"]}]},
-            "activity": activity(now, crypto), "activity_hours": cfg.execution.activity_hours,
+            "fx_positions": fx["positions"],
+            # Every paper account together: stocks, crypto practice and forex practice (D-195, D-196).
+            "total": combined([{"name": "Stocks", "value": acct["equity"], "starting_value": start, "invested": gross},
+                               {"name": "Crypto", "value": crypto["value"], "starting_value": crypto["starting_value"],
+                                "invested": sum(abs(p["value"] or 0.0) for p in crypto["positions"])},
+                               ] + ([{"name": "Forex", "value": fx["value"], "starting_value": fx["starting_value"],
+                                      "invested": sum(abs(p["value"] or 0.0) for p in fx["positions"])}] if fx_counts else [])),
+            "activity": activity(now, crypto, fx), "activity_hours": cfg.execution.activity_hours,
             # True when the running scheduler collects data only (make live), so no decision will run.
             "decisions_off": st["scheduler"].get("data_only") is True,
         }
 
     def continuous_view() -> dict:
         """Continuous trading now: the US session phase, both strategies, intraday orders and recent checks."""
-        from ..intraday import CRYPTO_TREND, INTRADAY_MODELS, MOMENTUM
+        from ..intraday import CRYPTO_TREND, FX_TREND, INTRADAY_MODELS, MOMENTUM
         from ..intraday.engine import Log
-        from ..intraday.sessions import us_phase
-        from ..intraday.strategies import CRYPTO_SOURCE, MOMENTUM_SOURCE
+        from ..intraday.sessions import fx_open, us_phase
+        from ..intraday.strategies import CRYPTO_SOURCE, FX_SOURCE, MOMENTUM_SOURCE
         from ..jobs import read_heartbeat
         now = clock()
         props = [p for p in journal.proposals() if p.model_id in INTRADAY_MODELS]
@@ -509,8 +589,19 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
                  "rule": (f"Every {c.check_every_minutes} minutes, hold {c.target_weight:.1%} of the practice account in each pair whose "
                           f"past {c.lookback_days} days' return is positive, and none otherwise. Never short"),
                  "account": "Crypto practice account and its own checks"},
+                {"model": FX_TREND, "enabled": cfg.intraday.fx_trend.enabled,
+                 "market": ", ".join(i.replace("_", "/") for i in cfg.intraday.fx_trend.instruments)
+                           + f", {cfg.intraday.fx_trend.week_opens_local} to {cfg.intraday.fx_trend.week_closes_local} New York time"
+                           + (", open now" if fx_open(now, cfg) else ", closed now"),
+                 "source": FX_SOURCE,
+                 "rule": (f"Every {cfg.intraday.fx_trend.check_every_minutes} minutes while the currency market is open, hold "
+                          f"{cfg.intraday.fx_trend.target_weight:.0%} of the forex practice account in each pair, long when its past "
+                          f"{cfg.intraday.fx_trend.lookback_days} days' return is positive"
+                          + (" and short when it is negative" if cfg.intraday.fx_trend.allow_short else ", none otherwise")),
+                 "account": "Forex practice account, priced from OANDA practice, simulated here. No order goes to OANDA",
+                 "setup": fx_setup()},
             ],
-            "evidence": "Neither strategy has an evidence tier here yet. Both follow a published result and trade in practice accounts only",
+            "evidence": "No strategy has an evidence tier here yet. Each follows a published result and trades in practice accounts only",
             "history_test": (json.loads((workdir / "intraday" / "momentum_backtest.json").read_text())
                              if (workdir / "intraday" / "momentum_backtest.json").exists() else None),
             "approval_queue": [p for p in props if p.status == "proposed"],
@@ -1254,7 +1345,9 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
                          "signal_strength": p.signal_strength, "expected_return": "NOT AVAILABLE. The model is not calibrated",
                          "entry": "Limit order priced from a fresh quote at execution", "model": f"{p.model_id} {p.model_version}",
                          "tier": tier, "status": p.status, "risk": p.reason.split(chr(10))[0] if p.reason else "",
-                         "instrument_id": p.instrument_id, "decision_date": p.decision_date})
+                         "instrument_id": p.instrument_id, "decision_date": p.decision_date,
+                         # The crypto and forex rules' signal is a past return (0.004 is +0.4%), not a score.
+                         "signal_kind": "past_return" if p.model_id in ("crypto_trend", "fx_trend") else "score"})
         now = clock()
 
         def metrics(store, master):
