@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-12-12, **602 passed, 14 skipped, 0 failed** on Python 3.13. The 14 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-12-14, **603 passed, 14 skipped, 0 failed** on Python 3.13. The 14 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 

@@ -287,6 +287,12 @@ Continuous trading (data jobs plus the trading jobs, every minute while it runs)
 make trade
 ```
 
+What the paper accounts hold, the last stock decisions, trades waiting for the order window, crypto practice trades and the next window, in plain words. Reads only, safe while make trade runs:
+
+```
+make status
+```
+
 Stop every CandleIsGreen process, including a copy left running after a Terminal window was closed. `make trade` and `make live` also do this by themselves before they start (D-191):
 
 ```
