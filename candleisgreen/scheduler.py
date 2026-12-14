@@ -291,9 +291,14 @@ def run_slot(slot: str, now: datetime, workdir: Path, cfg: AppConfig, fake: bool
 def run_slot_jobs(jobs_: list, slot: str, now: datetime, workdir: Path, cfg: AppConfig, fake: bool,
                   report: Optional[WeekReport] = None) -> list[dict]:
     results = []
+    keep = ("decision_date", "session_date", "forecasts", "proposals", "made_up", "submitted", "blocked", "reason", "status", "error")
     for name, job in jobs_:
         try:
             out = job(now, workdir, cfg, fake)
+            if not (isinstance(out, dict) and out.get("ran") is False):
+                # The last time the job did something, kept apart from its frequent "nothing to do" runs (D-198).
+                summary = {k: str(out[k])[:300] for k in keep if isinstance(out, dict) and k in out}
+                write_heartbeat(workdir / "heartbeats" / f"{name}.last_run", name, "ok", now, {"slot": slot, "result": summary})
             if isinstance(out, dict) and out.get("status") == "NOT AVAILABLE":
                 # Nothing could run (no key, no files). Recorded as such, never as a success.
                 write_heartbeat(workdir / "heartbeats" / name, name, "not_available", now,
@@ -304,6 +309,8 @@ def run_slot_jobs(jobs_: list, slot: str, now: datetime, workdir: Path, cfg: App
         except Exception as exc:
             write_heartbeat(workdir / "heartbeats" / name, name, "failed", now,
                             {"mode": cfg.execution.mode, "error": f"{type(exc).__name__}: {exc}"})
+            write_heartbeat(workdir / "heartbeats" / f"{name}.last_run", name, "failed", now,
+                            {"slot": slot, "error": f"{type(exc).__name__}: {exc}"[:500]})
             results.append({"slot": slot, "job": name, "at": now.isoformat(), "ok": False,
                             "error": f"{type(exc).__name__}: {exc}", "trace": traceback.format_exc(limit=3)})
     if report is not None:

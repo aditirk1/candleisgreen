@@ -251,6 +251,7 @@ class CryptoTrendConfig(_Section):
     check_every_minutes: int = Field(gt=0)
     target_weight: float = Field(gt=0, le=1)
     rebalance_band: float = Field(gt=0, le=1)
+    signal_band: float = Field(ge=0, lt=1)
 
 
 class FxTrendConfig(_Section):
@@ -260,6 +261,7 @@ class FxTrendConfig(_Section):
     check_every_minutes: int = Field(gt=0)
     target_weight: float = Field(gt=0, le=1)
     rebalance_band: float = Field(gt=0, le=1)
+    signal_band: float = Field(ge=0, lt=1)
     allow_short: bool
     week_opens_local: str
     week_closes_local: str

@@ -211,6 +211,9 @@ intraday:
     target_weight: 0.005
     # Trade only when the holding is this fraction of the target away from it, so the position is not churned.
     rebalance_band: 0.25
+    # Buy only above +1% and sell only below -1% against last week's price. In between, keep what is held,
+    # so a price sitting at last week's level does not buy and sell every hour (D-198).
+    signal_band: 0.01
   # Moskowitz, Ooi and Pedersen (2012), Time series momentum, Journal of Financial Economics 104(2).
   # A currency's past 12-month return predicts its next month, long or short. Checked every hour while the
   # currency market is open, Sunday 17:00 to Friday 17:00 New York time. Trades in the forex practice account,
@@ -223,6 +226,8 @@ intraday:
     # 2% of the account per pair, long or short. Six pairs at most 12% gross.
     target_weight: 0.02
     rebalance_band: 0.25
+    # Within 1% of the price a year ago, keep what is held (D-198).
+    signal_band: 0.01
     allow_short: true
     # OANDA's trading week, New York time.
     week_opens_local: "Sun 17:00"

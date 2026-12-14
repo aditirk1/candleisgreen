@@ -191,6 +191,13 @@ class CryptoSimulator:
             checks.append(Check("depth", False, "The book is too thin to fill the order"))
             return "blocked", checks, None
         price, qty = walked
+        have = self.holdings.get(symbol, 0.0)
+        if side == "sell" and qty > have:
+            # Walking the bids can come to a hair more coin than is held. Sell exactly what is held (D-198).
+            if have <= 0:
+                checks.append(Check("holding", False, f"No {symbol} held to sell"))
+                return "blocked", checks, None
+            notional, qty = notional * have / qty, have
         fee = notional * fee_bps(self.cfg, self.volume_30d_usd, maker=False) / 1e4
         if side == "buy":
             self.cash -= notional

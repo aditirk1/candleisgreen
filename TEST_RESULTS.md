@@ -479,3 +479,7 @@ Interface check: 111 Playwright checks passed.
 ## Currencies, company news and the crypto signal, 2026-12-14 (D-196, D-197)
 
 All Python tests passed (578 offline logic, 8 real recorded responses, 27 documented shapes, 14 live checks skipped without keys). New: `tests/test_fx_trading.py` (the trading week edges, the rule long, short, flat and without shorts, trades and saved reasons in the practice account, one closed note per weekend, a wide or stale price blocks, the ledger survives a restart and refuses a reused order ID, forex stays off without a token or a confirmed license, the OANDA client has no order methods), a Home test for the forex account, and an 8-K Atom test in `tests/test_news_insight.py` with the documented feed shape and invented values. Not checked against the live OANDA or EDGAR services from here: no OANDA token, and the SEC contact is Aditi's. Interface check: 133 Playwright checks passed.
+
+## Crypto churn, negative holding and make status, 2026-12-14 (D-198)
+
+All Python tests passed (581 offline logic, 8 real recorded responses, 27 documented shapes, 14 live checks skipped). New: the crypto rule holds inside its 1% band, a sale that walks the book past the holding sells only the holding (fails without the fix), the forex band, and make status showing the next decision on the same afternoon and the decision job's last result after later empty checks.

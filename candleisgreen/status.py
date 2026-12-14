@@ -55,6 +55,12 @@ def report(workdir: Path, cfg: AppConfig, now: datetime) -> list[str]:
             out.append(f"  {_ny(t, tz)}: scored {f} stocks, proposed {p} trades" + (f", run {a} times" if a > 1 else ""))
     else:
         out.append("Stock decisions: none recorded yet.")
+    for name, label in (("decide", "16:30 decision job"), ("decision_check", "Missed decision check"), ("history", "Price history job")):
+        last = jobs.read_heartbeat(workdir / "heartbeats" / f"{name}.last_run")
+        if last:
+            res = last.get("result") or {}
+            what = last.get("error") or ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in res.items()) or "finished"
+            out.append(f"  {label}: last did something {_ny(last['finished_at'], tz)}, {'FAILED: ' if last.get('status') == 'failed' else ''}{what}")
     from .intraday import INTRADAY_MODELS
     stock_props = [p for p in props if p.model_id not in INTRADAY_MODELS]
     open_props = [p for p in stock_props if p.status in ("proposed", "approved")]
@@ -93,11 +99,12 @@ def report(workdir: Path, cfg: AppConfig, now: datetime) -> list[str]:
 
     out.append("")
     day = ensure_utc(now).astimezone(ZoneInfo(tz)).date()
-    nxt = next((d for d in (day + timedelta(days=i) for i in range(8)) if is_trading_day(d) and
-                local_to_utc(d, cfg.time.execution_window_start_local, tz) > now), None)
-    if nxt:
-        out.append(f"Next stock order window: {_ny(local_to_utc(nxt, cfg.time.execution_window_start_local, tz), tz)}. "
-                   f"Next decision: {_ny(local_to_utc(nxt, cfg.time.decision_time_local, tz), tz)}.")
+    def upcoming(at_local: str):
+        return next((local_to_utc(d, at_local, tz) for d in (day + timedelta(days=i) for i in range(8))
+                     if is_trading_day(d) and local_to_utc(d, at_local, tz) > now), None)
+    window, decision = upcoming(cfg.time.execution_window_start_local), upcoming(cfg.time.decision_time_local)
+    if window and decision:
+        out.append(f"Next decision: {_ny(decision, tz)}. Next stock order window: {_ny(window, tz)}.")
     out.append("Crypto is checked every hour, all week.")
     return out
 

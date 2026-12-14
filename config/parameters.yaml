@@ -156,9 +156,11 @@ parameters:
   intraday.fx_trend.check_every_minutes: {basis: provisional, review: "The signal is monthly, so hourly checks are enough"}
   intraday.fx_trend.target_weight: {basis: provisional, review: "Must stay under the forex position limit, and all pairs together under the gross limit"}
   intraday.fx_trend.rebalance_band: {basis: provisional, review: "Stops small rebalances that only pay the spread"}
+  intraday.fx_trend.signal_band: {basis: provisional, review: "Stops flipping between long and short while a pair sits near its level of a year ago (D-198)"}
   intraday.fx_trend.allow_short: {basis: provisional, review: "Time series momentum goes short a falling currency. Selling a pair needs no borrow"}
   intraday.fx_trend.week_opens_local: {basis: external_fact, source: "OANDA trading hours, Sunday 17:00 New York time (developer.oanda.com)", as_of: "2026-12-14"}
   intraday.fx_trend.week_closes_local: {basis: external_fact, source: "OANDA trading hours, Friday 17:00 New York time (developer.oanda.com)", as_of: "2026-12-14"}
+  intraday.crypto_trend.signal_band: {basis: provisional, review: "On 2026-12-14 a zero band bought and sold BTC and ETH five times in 12 hours while prices sat at last week's level (D-198). Tune from the record"}
   intraday.crypto_trend.rebalance_band: {basis: provisional, review: "Stops small rebalances that only pay fees"}
   execution.mode: {basis: safeguard, change_policy: "Aditi approves. Restart the website and scheduler after a change", review: "The one mode setting. The website, scheduler and jobs all read it. Auto simulation since 2026-12-10 (D-186): simulator orders run without approval, inside the risk limits. Broker paper modes need the read-only account check first"}
   execution.live_trading_enabled: {basis: safeguard, change_policy: Must stay false. The loader rejects any other value}

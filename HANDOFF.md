@@ -40,6 +40,15 @@ The server secrets template in `deploy/install.sh` now lists the OANDA keys.
 
 Also on 2026-12-10, at Aditi's request: `execution.mode` is `auto_simulation` (D-186), so orders go to the internal simulators without approval, still through the risk service. Crypto stays on with smaller limits (D-187): 0.5% per coin target, at most 1% in one coin, 2% in all crypto, no trade above a 25 basis point spread.
 
+### make status on 2026-12-14, 15:03 New York
+
+| Seen | Cause | Fix (D-198) |
+| --- | --- | --- |
+| Five crypto trades in 12 hours | Buy above last week's price, sell below it, with no gap. Prices sat at last week's level | Buy above +1%, sell below -1%, keep the holding in between |
+| -0.000004 BTC held | A sale walked the bids to slightly more coin than was held | A sale sells at most what is held |
+| Next decision shown as Tuesday 16:30 | Taken from the next order window's day | Computed on its own: Monday 16:30 |
+| No stock decision recorded, no reason shown | The 15-minute missed decision check overwrote the decision job's record | Each job keeps its last real result, shown by make status, failures included |
+
 ### Currencies, company news and the crypto signal, 2026-12-14
 
 | What | Change |

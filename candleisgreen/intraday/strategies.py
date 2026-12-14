@@ -94,6 +94,8 @@ def crypto_rebalance(symbol: str, now: datetime, cfg: CryptoTrendConfig, mid: Op
     if not mid or not past_close or account_value is None or account_value <= 0:
         return Skip(CRYPTO_TREND, symbol, "no fresh price, no past close or no account value")
     signal = mid / past_close - 1.0
+    if abs(signal) <= cfg.signal_band:
+        return None                                       # too close to last week's price to change course (D-198)
     target = cfg.target_weight * account_value if signal > 0 else 0.0
     current = holding * mid
     delta = target - current
@@ -117,11 +119,14 @@ def fx_rebalance(instrument: str, now: datetime, cfg: FxTrendConfig, mid: Option
         why = "no fresh price, no close from a year ago or no account value"
         return Skip(FX_TREND, instrument, why), why
     signal = mid / past_close - 1.0
+    held_usd = units * usd_per_unit
+    if abs(signal) <= cfg.signal_band:
+        return None, (f"past {cfg.lookback_days} days {signal:+.2%}, within {cfg.signal_band:.2%} of a year ago, "
+                      f"so keep what is held: {held_usd:+,.0f} USD. No trade")
     direction = 1 if signal > 0 else (-1 if signal < 0 and cfg.allow_short else 0)
     target_usd = direction * cfg.target_weight * account_value
     target_units = round(target_usd / usd_per_unit)
     delta = target_units - units
-    held_usd = units * usd_per_unit
     hold = {1: "hold it long", -1: "hold it short", 0: "hold nothing"}[direction]
     why = (f"past {cfg.lookback_days} days {signal:+.2%}, {hold}: {held_usd:+,.0f} USD now, {target_usd:+,.0f} USD target")
     if direction == 0 and units:

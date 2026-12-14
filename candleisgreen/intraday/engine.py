@@ -314,11 +314,14 @@ def _crypto(now, workdir, cfg, fake, deps, journal, log, today, auto, res: TickR
             signal = mids[sym] / past - 1.0
             held = holdings.get(sym, 0.0) * mids[sym]
             target = c.target_weight * value if signal > 0 else 0.0
-            log.add(now, CRYPTO_TREND, sym, "no trade", {
-                "signal": signal,
-                "reason": (f"past {c.lookback_days} days {signal:+.2%}, " + ("hold the target" if signal > 0 else "hold nothing")
-                           + f": {held:,.0f} USD now, {target:,.0f} USD target. "
-                           + ("Already there, no trade" if abs(held - target) < 1 else "Close enough to the target, no trade"))})
+            if abs(signal) <= c.signal_band:
+                why = (f"past {c.lookback_days} days {signal:+.2%}, within {c.signal_band:.2%} of last week's price, "
+                       f"so keep what is held: {held:,.0f} USD. No trade")
+            else:
+                why = (f"past {c.lookback_days} days {signal:+.2%}, " + ("hold the target" if signal > 0 else "hold nothing")
+                       + f": {held:,.0f} USD now, {target:,.0f} USD target. "
+                       + ("Already there, no trade" if abs(held - target) < 1 else "Close enough to the target, no trade"))
+            log.add(now, CRYPTO_TREND, sym, "no trade", {"signal": signal, "reason": why})
         elif isinstance(out, Want) and sym in active:
             log.add(now, CRYPTO_TREND, sym, "no trade", {"reason": "an order for this pair already waits"})
         elif isinstance(out, Want):

@@ -57,6 +57,8 @@ def test_the_rule_goes_long_after_a_rising_year_short_after_a_falling_one_and_ex
     no_short = F.model_copy(update={"allow_short": False})
     out, why = fx_rebalance("EUR_USD", TUESDAY, no_short, 0.90, 1.00, 0, 100_000, 0.90)
     assert out is None and "hold nothing" in why
+    out, why = fx_rebalance("EUR_USD", TUESDAY, F, 1.004, 1.00, 1818, 100_000, 1.004)
+    assert out is None and "keep what is held" in why                          # inside the band nothing flips
     out, why = fx_rebalance("EUR_USD", TUESDAY, F, 1.10, None, 0, 100_000, 1.10)
     assert isinstance(out, Skip) and "a year ago" in why
 
@@ -74,7 +76,7 @@ def test_forex_trades_in_the_practice_account_and_saves_every_reason(tmp_path):
     assert positions["USD_JPY"][0] == pytest.approx(-2000, rel=0.01)          # short dollars against yen, 2% of the account
     log = engine.Log(tmp_path / "intraday.sqlite")
     flat = [e for e in log.since(TUESDAY) if e["event"] == "no trade" and e["symbol"] == "GBP_USD"]
-    assert flat and "+0.00%, hold nothing" in flat[0]["reason"] and flat[0]["reason"].endswith("Already there, no trade")
+    assert flat and "+0.00%, within 1.00% of a year ago, so keep what is held" in flat[0]["reason"]
     log.close()
     # Within the hour nothing new is checked. On the weekend nothing trades and the closure is noted once.
     later = TUESDAY + timedelta(minutes=30)

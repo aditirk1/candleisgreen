@@ -283,3 +283,24 @@ def test_the_orders_screen_shows_continuous_trading_and_home_flags_waiting_propo
     texts = [a["text"] for a in api.get("/api/home").json()["needs_attention"]]
     assert any("continuous trading proposals wait" in t for t in texts)
     assert api.post(f"/api/proposals/{c['approval_queue'][0]['proposal_id']}/approve").status_code == 200
+
+
+def test_crypto_keeps_its_holding_while_the_price_sits_near_last_weeks():
+    """On 2026-12-14 a zero band bought and sold five times in 12 hours (D-198)."""
+    from candleisgreen.intraday.strategies import crypto_rebalance
+    c = CFG.intraday.crypto_trend
+    now = datetime(2026, 12, 14, 17, 0, tzinfo=timezone.utc)
+    assert crypto_rebalance("BTC/USD", now, c, 100.5, 100.0, 0.0, 100_000) is None          # +0.5%: no buy
+    assert crypto_rebalance("BTC/USD", now, c, 99.5, 100.0, 5.0, 100_000) is None           # -0.5%: no sale
+    assert crypto_rebalance("BTC/USD", now, c, 102.0, 100.0, 0.0, 100_000).side == "buy"
+    assert crypto_rebalance("BTC/USD", now, c, 98.0, 100.0, 5.0, 100_000).side == "sell"
+
+
+def test_a_crypto_sale_never_sells_more_coin_than_is_held():
+    from candleisgreen.markets.crypto import CryptoSimulator
+    from tests.test_crypto import BOOK, BOOK_NOW
+    # 0.1 coin priced at the top bid is 6,000 USD, but the top bid holds only 0.05, so walking the book
+    # to 6,000 USD comes to 0.100008 coin. Only the 0.1 held is sold.
+    sim = CryptoSimulator(CFG.assets.crypto, cash=0.0, holdings={"BTC/USD": 0.1})
+    status, _, fill = sim.order("sell", "BTC/USD", 6000.0, BOOK, BOOK_NOW, 6000.0, {"BTC/USD": 60005.0})
+    assert status == "filled" and fill.quantity == 0.1 and "BTC/USD" not in sim.holdings
