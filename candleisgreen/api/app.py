@@ -595,17 +595,49 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
                                           "method": "Sum of: names a listed company, names a company held or proposed, category weight, repeats, minus a routine-announcement penalty. Weights in config/news_rules.yaml"},
                 "note": "Why it may matter is a general description. Implications are untested hypotheses. What prices did is an observation, not proof of cause"}
 
+    def crypto_reasoning(symbol: str) -> dict:
+        """Why the crypto rule bought, sold or held one pair: its rule, its last reasons and its orders."""
+        from ..intraday.engine import Log
+        c = cfg.intraday.crypto_trend
+        props = [p for p in journal.proposals() if p.instrument_id == f"crypto:{symbol}"]
+        p = props[-1] if props else None
+        log = Log(workdir / "intraday.sqlite")
+        try:
+            events = [e for e in log.recent(200) if symbol in e["symbol"].split(",")][:8]
+        finally:
+            log.close()
+        return {"symbol": symbol, "status": "OK", "kind": "crypto",
+                "rule": (f"Every {c.check_every_minutes} minutes, hold {c.target_weight:.1%} of the crypto practice account in "
+                         f"{symbol} while its price is above its price {c.lookback_days} days ago, and none otherwise. Never short"),
+                "proposal": None if p is None else {"side": p.side, "quantity": p.quantity, "status": p.status,
+                                                    "signal_strength": p.signal_strength, "made_at": p.created_at,
+                                                    "reason": p.reason},
+                "events": [{"at": e["at"], "event": e["event"], "reason": e.get("reason"), "signal": e.get("signal")} for e in events]}
+
     @app.get("/api/reasoning")
     def reasoning(symbol: str):
         now = clock()
+        symbol = symbol.strip().upper()
+        if not symbol:
+            return {"symbol": "", "status": "NOT AVAILABLE", "reason": "Type a ticker"}
+        if "/" in symbol:
+            if symbol not in cfg.intraday.crypto_trend.symbols:
+                return {"symbol": symbol, "status": "NOT AVAILABLE",
+                        "reason": f"{symbol} is not traded. The crypto rule trades {', '.join(cfg.intraday.crypto_trend.symbols)}"}
+            return crypto_reasoning(symbol)
         def run(store, master):
             def freshness(iid):
                 obs = store.as_of(now).series(iid, "close")
                 return {"last_close_date": obs[-1].event_time.date().isoformat(), "usable_from": obs[-1].first_usable_at.isoformat(),
                         "vendor": obs[-1].vendor} if obs else {"status": "NOT AVAILABLE"}
-            return explain(symbol.upper(), now, journal, audit, research, news, master.instrument_for_symbol, freshness)
+            return explain(symbol, now, journal, audit, research, news, master.instrument_for_symbol, freshness)
         out = with_store(run)
-        return out or {"symbol": symbol, "status": "NOT AVAILABLE", "reason": "Price data is busy or missing"}
+        if out is None:
+            return {"symbol": symbol, "status": "NOT AVAILABLE",
+                    "reason": "A data job is writing to the price database right now. Try again in a minute"}
+        if out.get("reason") == "Unknown ticker":
+            out["reason"] = f"{symbol} is not in the price record. Check the spelling. US-listed stocks and funds are recorded, plus BTC/USD and ETH/USD"
+        return out
 
     @app.get("/api/replay")
     def replay(symbol: str, cursor: str):
@@ -1082,6 +1114,29 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
         except (InboxError, ValueError) as exc:
             raise HTTPException(400, str(exc))
 
+    crypto_cache: dict = {}
+
+    def crypto_changes(now) -> dict:
+        """1-month and 1-year changes of the traded crypto pairs from Alpaca's public daily bars, kept for an hour.
+        Empty when the source does not answer, so the screen shows NOT AVAILABLE."""
+        from datetime import timedelta
+        if crypto_cache.get("at") and now - crypto_cache["at"] < timedelta(hours=1):
+            return crypto_cache["data"]
+        data: dict = {}
+        try:
+            from ..sources.alpaca_crypto import AlpacaCrypto, transport_from_env
+            api = AlpacaCrypto(transport_from_env(cfg.sources.alpaca), cfg.sources.alpaca, cfg.assets.crypto)
+            bars = api.daily_bars(cfg.intraday.crypto_trend.symbols, now.date() - timedelta(days=400))
+            for sym, rows_ in bars.items():
+                closes = [float(b["c"]) for b in rows_]
+                ch = lambda k: closes[-1] / closes[-1 - k] - 1 if len(closes) > k and closes[-1 - k] else None
+                data[sym] = {"change_1m": ch(30), "change_1y": ch(365), "price": closes[-1] if closes else None,
+                             "as_of": rows_[-1]["t"][:10] if rows_ else None, "source": "Alpaca crypto"}
+        except Exception:  # noqa: BLE001
+            data = {}
+        crypto_cache.update(at=now, data=data)
+        return data
+
     @app.get("/api/opportunities")
     def opportunities():
         from ..models.registry import load_models
@@ -1127,6 +1182,14 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
                 r["horizon"] = "About one month, re-decided each trading day" if r["model"].startswith("ts_momentum") else "NOT AVAILABLE"
             return True
         with_store(metrics)
+        crypto_rows = [r for r in rows if r["instrument_id"].startswith("crypto:")]
+        if crypto_rows:
+            changes = crypto_changes(now)
+            for r in crypto_rows:
+                ch = changes.get(r["symbol"]) or {}
+                r["metrics"] = {**(r.get("metrics") or {}), **ch}
+                r["direction"] = {"buy": "Long", "sell": "Exit long"}.get(r["side"], r["side"])
+                r["horizon"] = f"Re-checked every {cfg.intraday.crypto_trend.check_every_minutes} minutes"
         return {"session_date": latest, "venue": venue, "rows": rows,
                 "note": "Signal strength ranks names. It is not a forecast return or a probability"}
 

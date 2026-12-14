@@ -1,6 +1,6 @@
 # TEST_RESULTS.md
 
-Latest full run: 2026-12-14, **603 passed, 14 skipped, 0 failed** on Python 3.13. The 14 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
+Latest full run: 2026-12-14, **604 passed, 14 skipped, 0 failed** on Python 3.13. The 14 skipped are live source checks, which run only with `CANDLE_LIVE=1`.
 
 Only results that actually ran are listed. Command: `make ci` (which runs `.venv/bin/python -m pytest`).
 
@@ -16,6 +16,8 @@ uses invented values in a source's documented format and is not evidence the liv
 Evidence line: live API calls 0 passed and 8 skipped, real recorded responses 4, documented shape with invented values 10, offline logic 398.
 
 ### Stale feed fixes, 2026-12-10
+
+Tenth round, 2026-12-14: **604 passed, 14 skipped, 0 failed**. Playwright: 131 passed, with new checks that Reasoning opens empty, names an unknown ticker and explains BTC/USD with the crypto rule. `scripts/ci_playwright.sh` now rebuilds the website first: a stale build had hidden a crash on the crypto answer.
 
 Ninth round, 2026-12-12: **602 passed, 14 skipped, 0 failed** (offline logic 569). New: a one-session record is filled back 400 days by the history job, after which the decision scores stocks and proposes trades (fake market), a decision that scored nothing reruns once after the history fills, an older decision with proposals counts as done, and Home says when the record is too short. Playwright: 128 passed.
 

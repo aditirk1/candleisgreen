@@ -6,6 +6,8 @@ PY="${PY:-.venv/bin/python}"
 WORK="${WORK:-var/ci}"
 OUT="${OUT:-var/screens}"
 rm -rf "$WORK" && mkdir -p "$WORK"
+# Always check the current website, never an older build.
+if [ -d ui/node_modules ]; then (cd ui && npm run --silent build > /dev/null); fi
 "$PY" -m candleisgreen.demo --workdir "$WORK" > "$WORK/demo.log" 2>&1
 "$PY" -m candleisgreen.risk.service --port 8765 --state-dir "$WORK/risk" > "$WORK/risk.log" 2>&1 &
 RISK=$!

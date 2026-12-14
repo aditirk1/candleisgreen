@@ -9,6 +9,12 @@ export function timeET(iso: string | null | undefined): string {
   return `${date} ${time} ET`;
 }
 
+/** Shares as whole numbers, crypto amounts to at most 6 decimals. */
+export function qty(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return "";
+  return Number.isInteger(n) ? String(n) : n.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+}
+
 export function usd(n: number | null | undefined): string {
   if (n === null || n === undefined) return "NOT AVAILABLE";
   return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

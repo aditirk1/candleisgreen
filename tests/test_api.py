@@ -247,3 +247,16 @@ def test_home_says_when_the_price_record_is_too_short_for_stock_decisions(tmp_pa
     api = TestClient(create_app(tmp_path, "http://127.0.0.1:9", env.cfg, clock=lambda: EXEC_NOW))
     texts = [a["text"] for a in api.get("/api/home").json()["needs_attention"]]
     assert any("year of prices" in t and "2025-10-16" in t for t in texts)
+
+
+def test_reasoning_names_unknown_tickers_and_explains_crypto_with_its_rule(tmp_path):
+    env = build_env(tmp_path, "auto_simulation")
+    env.store.close()
+    api = TestClient(create_app(tmp_path, "http://127.0.0.1:9", env.cfg, clock=lambda: EXEC_NOW))
+    unknown = api.get("/api/reasoning", params={"symbol": "zzzz"}).json()
+    assert unknown["status"] == "NOT AVAILABLE" and "ZZZZ is not in the price record" in unknown["reason"]
+    btc = api.get("/api/reasoning", params={"symbol": "btc/usd"}).json()
+    assert btc["status"] == "OK" and btc["kind"] == "crypto" and "never short" in btc["rule"].lower()
+    other = api.get("/api/reasoning", params={"symbol": "DOGE/USD"}).json()
+    assert other["status"] == "NOT AVAILABLE" and "is not traded" in other["reason"]
+    assert api.get("/api/reasoning", params={"symbol": " "}).json()["reason"] == "Type a ticker"

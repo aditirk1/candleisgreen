@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getJSON } from "../api";
 import { licenseName, modelName, plainReason, signalName, vendorName } from "../labels";
 import { Tech } from "../stock";
-import { timeET, sideLabel } from "../format";
+import { qty, sideLabel, timeET } from "../format";
 
 type R = {
   symbol: string; status: string; reason?: string;
@@ -13,14 +13,35 @@ type R = {
   freshness: { last_close_date?: string; usable_from?: string; vendor?: string; status?: string };
   news: { title: string; feed: string; usable_from: string; link: string }[];
   why_not: string | null;
+  kind?: "crypto";
+  rule?: string;
+  events?: { at: string; event: string; reason: string | null; signal: number | null }[];
 };
 
+const CRYPTO_EVENTS: Record<string, string> = { rebalance: "Trade proposed", check: "Checked", skip: "Skipped", "no trade": "No trade" };
+
+function CryptoReasoning({ data }: { data: R }) {
+  const p = data.proposal as (R["proposal"] & { signal_strength?: number | null; made_at?: string | null }) | null;
+  return (
+    <div className="grid2">
+      <section className="panel"><h2>Rule</h2><p>{data.rule}</p>
+        <h2>Last order</h2>
+        {p ? <p>{sideLabel(p.side)} {qty(p.quantity)} {data.symbol}{p.made_at ? `, ${timeET(p.made_at)}` : ""}, status {p.status.toUpperCase()}.
+          {p.signal_strength != null ? ` The past week's change was ${(p.signal_strength * 100).toFixed(1)}%.` : ""}</p> : <p className="muted">No order yet</p>}
+      </section>
+      <section className="panel"><h2>Recent checks</h2>
+        {(data.events ?? []).length === 0 ? <p className="muted">None recorded yet</p> : (
+          <ul>{(data.events ?? []).map((e, i) => <li key={i}>{timeET(e.at)} {CRYPTO_EVENTS[e.event] ?? e.event}{e.reason ? `: ${plainReason(e.reason)}` : ""}</li>)}</ul>)}
+      </section>
+    </div>);
+}
+
 export function ReasoningScreen({ tick, initial }: { tick: number; initial?: string }) {
-  const [symbol, setSymbol] = useState(initial ?? "UPCO");
-  const [query, setQuery] = useState(initial ?? "UPCO");
+  const [symbol, setSymbol] = useState(initial ?? "");
+  const [query, setQuery] = useState(initial ?? "");
   useEffect(() => { if (initial) { setSymbol(initial); setQuery(initial); } }, [initial]);
   const [data, setData] = useState<R | null>(null);
-  useEffect(() => { getJSON<R>(`/api/reasoning?symbol=${encodeURIComponent(query)}`).then(setData); }, [tick, query]);
+  useEffect(() => { if (query) getJSON<R>(`/api/reasoning?symbol=${encodeURIComponent(query)}`).then(setData); else setData(null); }, [tick, query]);
   return (
     <>
       <section className="panel"><h2>Reasoning for one ticker</h2>
@@ -29,7 +50,9 @@ export function ReasoningScreen({ tick, initial }: { tick: number; initial?: str
           <button type="submit">Explain</button>
         </form>
       </section>
-      {!data ? <div className="panel muted">Loading</div> : data.status !== "OK" ? <div className="panel na">NOT AVAILABLE. {data.reason}</div> : (
+      {!query ? <div className="panel muted">Type a ticker such as AAPL or BTC/USD, or click a ticker in Opportunities.</div>
+        : !data ? <div className="panel muted">Loading</div> : data.status !== "OK" ? <div className="panel na">NOT AVAILABLE. {data.reason}</div>
+        : data.kind === "crypto" ? <CryptoReasoning data={data} /> : (
         <>
           {data.why_not && <section className="panel"><h2>Why not?</h2><p>{plainReason(data.why_not)}</p></section>}
           <div className="grid2">
@@ -46,7 +69,7 @@ export function ReasoningScreen({ tick, initial }: { tick: number; initial?: str
             <section className="panel"><h2>Data freshness</h2>
               {data.freshness.last_close_date ? <p>Last close {data.freshness.last_close_date}, known from {timeET(data.freshness.usable_from)}. Source: {vendorName(data.freshness.vendor)}.</p> : <p className="na">Not available</p>}
               <h2>Order and risk check</h2>
-              {data.proposal ? <p>{sideLabel(data.proposal.side)} {data.proposal.quantity} for {data.proposal.session_date}, status {data.proposal.status.toUpperCase()}</p> : <p className="muted">No proposal</p>}
+              {data.proposal ? <p>{sideLabel(data.proposal.side)} {qty(data.proposal.quantity)} for {data.proposal.session_date}, status {data.proposal.status.toUpperCase()}</p> : <p className="muted">No proposal</p>}
               {data.risk ? (<><p>Risk check {data.risk.verdict === "approved" ? "passed" : "blocked the order"} at {timeET(data.risk.decided_at)}, {data.risk.checks_run.length} checks.</p>
                 {data.risk.reasons.length > 0 && <ul>{data.risk.reasons.map((r, i) => <li key={i}>{plainReason(r)}</li>)}</ul>}</>) : <p className="muted">No risk check recorded</p>}
             </section>

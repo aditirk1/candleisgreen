@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getJSON } from "../api";
 import { plainReason, vendorName } from "../labels";
 import { PriceChart } from "../chart";
-import { MODE_LABELS, pct, sideLabel, signed, timeET, usd } from "../format";
+import { MODE_LABELS, pct, qty, sideLabel, signed, timeET, usd } from "../format";
 import { Ticker } from "../stock";
 import { RecordStats } from "../measures";
 import { load, useMode } from "../theme";
@@ -94,7 +94,7 @@ export function HomeScreen({ tick, onGo }: { tick: number; onGo: (screen: string
         {top.length === 0 ? <p className="muted">{h.decisions_off ? "No proposals. make live collects data only, so no decision runs. Start make trade to get daily proposals." : "No proposals yet. The next decision runs after the close."}</p> : (
           <table><thead><tr><th>Ticker</th><th>Proposal</th><th className="num">Signal strength</th><th>Status</th></tr></thead>
             <tbody>{top.map((r) => (
-              <tr key={r.proposal_id}><td><Ticker symbol={r.symbol} /></td><td>{sideLabel(r.side)} {Number.isInteger(r.quantity) ? r.quantity : r.quantity.toFixed(6)}</td>
+              <tr key={r.proposal_id}><td><Ticker symbol={r.symbol} /></td><td>{sideLabel(r.side)} {qty(r.quantity)}</td>
                 <td className="num">{r.signal_strength?.toFixed(2) ?? "NOT AVAILABLE"}</td><td>{r.status}</td></tr>))}
             </tbody></table>)}
         <button className="link" onClick={() => onGo("opportunities")}>All opportunities</button>
@@ -112,7 +112,7 @@ export function HomeScreen({ tick, onGo }: { tick: number; onGo: (screen: string
           {h.positions.length === 0 && !(h.crypto_positions ?? []).length ? <p className="muted">No positions.</p> : (
             <table><thead><tr><th>Ticker</th><th className="num">Shares</th><th className="num">Value (USD)</th><th className="num">Weight (%)</th></tr></thead>
               <tbody>{h.positions.map((p) => (
-                <tr key={p.instrument_id} title={`Price source: ${vendorName(p.price_source)}`}><td><Ticker symbol={p.symbol} /></td><td className="num">{p.quantity}</td>
+                <tr key={p.instrument_id} title={`Price source: ${vendorName(p.price_source)}`}><td><Ticker symbol={p.symbol} /></td><td className="num">{qty(p.quantity)}</td>
                   <td className="num">{usd(p.market_value)}</td><td className="num">{pct(p.weight)}</td></tr>))}
                 {(h.crypto_positions ?? []).map((c) => (
                   <tr key={c.symbol} title={c.price_time ? `Valued at the last practice fill, ${timeET(c.price_time)}` : "No fill price recorded"}><td>{c.symbol}, crypto practice</td>

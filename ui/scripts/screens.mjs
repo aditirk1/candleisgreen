@@ -151,6 +151,15 @@ check((await page.locator('.story button.icon[aria-pressed="true"]').count()) ==
 await page.screenshot({ path: `${out}/news-terminal.png`, fullPage: true });
 
 await nav("Reasoning");
+check(await page.getByText(/Type a ticker such as AAPL/).waitFor({ timeout: 5000 }).then(() => true, () => false), "Reasoning opens empty, with no made-up ticker");
+await page.getByLabel("Ticker").fill("ZZZZ");
+await page.getByRole("button", { name: "Explain" }).click();
+check(await page.getByText(/ZZZZ is not in the price record/).waitFor({ timeout: 5000 }).then(() => true, () => false), "an unknown ticker is named as unknown");
+await page.getByLabel("Ticker").fill("BTC/USD");
+await page.getByRole("button", { name: "Explain" }).click();
+check(await page.getByText(/while its price is above its price 7 days ago/).waitFor({ timeout: 5000 }).then(() => true, () => false), "crypto reasoning shows the crypto rule");
+await page.getByLabel("Ticker").fill("UPCO");
+await page.getByRole("button", { name: "Explain" }).click();
 await page.getByText("Data freshness").waitFor();
 check((await page.getByText("Trend model, 12-month price trend").count()) > 0, "Reasoning names the forecast's model in plain words");
 check(await page.getByText("Agreeing and opposing signals").isVisible(), "Reasoning shows agreeing and opposing signals");

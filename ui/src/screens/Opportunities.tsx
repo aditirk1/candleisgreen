@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getJSON } from "../api";
 import { vendorName } from "../labels";
-import { pct, sideLabel, signed } from "../format";
+import { pct, qty, sideLabel, signed } from "../format";
 import { Term } from "../guide";
 import { Ticker, useStock } from "../stock";
 import { useMode } from "../theme";
@@ -49,8 +49,8 @@ export function OpportunitiesScreen({ tick }: { tick: number; onReason: (symbol:
             return (
               <tr key={r.proposal_id} className="clickable" tabIndex={0} onClick={() => open(r.symbol)}
                 onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(r.symbol); } }}
-                aria-label={`${r.symbol}, ${sideLabel(r.side)} ${r.quantity}. Open evidence`}>
-                <td><Ticker symbol={r.symbol} /></td><td>{sideLabel(r.side)} {r.quantity}</td>
+                aria-label={`${r.symbol}, ${sideLabel(r.side)} ${qty(r.quantity)}. Open evidence`}>
+                <td><Ticker symbol={r.symbol} /></td><td>{sideLabel(r.side)} {qty(r.quantity)}</td>
                 <td className="num">{r.signal_strength === null ? "NOT AVAILABLE" : r.signal_strength.toFixed(2)}</td>
                 <td className={`num ${m1.cls}`}>{m1.text}</td><td className={`num ${m12.cls}`}>{m12.text}</td>
                 {mode === "advanced" && <><td className="num">{r.metrics?.volatility_annual == null ? "NOT AVAILABLE" : pct(r.metrics.volatility_annual, 0)}</td>
