@@ -80,6 +80,31 @@ def plan(symbols: list[str], start: date, end: date, per_chunk: int) -> list[Chu
     return out
 
 
+REJECTED = (400, 404, 422)       # HTTP answers that refuse the request itself, so retrying the same request never helps
+
+
+def _fetch(data, symbols: list[str], start: date, end: date, now: datetime, skipped: list[str]) -> tuple[dict, dict]:
+    """Bars and corporate actions for `symbols`. When the provider refuses the request, the batch is split in
+    half until the refused symbol is found, and only that symbol is skipped (D-199). Network errors and
+    server errors still stop the run, which resumes at this chunk next time."""
+    import urllib.error
+    try:
+        return data.daily_bars(symbols, start, end, now), data.corporate_actions(symbols, start, end)
+    except urllib.error.HTTPError as exc:
+        if exc.code not in REJECTED:
+            raise
+        if len(symbols) == 1:
+            skipped.append(symbols[0])
+            return {}, {}
+        mid = len(symbols) // 2
+        bars, actions = _fetch(data, symbols[:mid], start, end, now, skipped)
+        more_bars, more_actions = _fetch(data, symbols[mid:], start, end, now, skipped)
+        bars.update(more_bars)
+        for kind, rows in more_actions.items():
+            actions.setdefault(kind, []).extend(rows)
+        return bars, actions
+
+
 def run(data, db: Callable, cfg: AppConfig, now: datetime, start: Optional[date] = None, last_collectable: Optional[date] = None,
         progress: Callable[[str], None] = lambda s: None, max_chunks: Optional[int] = None) -> dict:
     """`db()` gives a context manager yielding (store, master), opened only to read or write."""
@@ -104,11 +129,11 @@ def run(data, db: Callable, cfg: AppConfig, now: datetime, start: Optional[date]
                                  [to_micros(now), start, end, len(symbols), LABEL]).fetchall()
     progress(f"History {start} to {end}, {len(symbols)} symbols, {len(chunks)} chunks, {len(chunks) - len(todo)} already done")
     totals = {"bars": 0, "observations": 0, "actions": 0, "chunks": 0}
+    skipped: list[str] = []
     for n, c in enumerate(todo):
         if max_chunks is not None and n >= max_chunks:
             break
-        bars = data.daily_bars(list(c.symbols), c.start, c.end, now)                  # database closed while fetching
-        actions = data.corporate_actions(list(c.symbols), c.start, c.end)
+        bars, actions = _fetch(data, list(c.symbols), c.start, c.end, now, skipped)     # database closed while fetching
         with db() as (store, master):
             obs = []
             for sym, rows in bars.items():
@@ -131,7 +156,9 @@ def run(data, db: Callable, cfg: AppConfig, now: datetime, start: Optional[date]
             _write_completeness(store, master, start, end, len(symbols), now, SOURCE)
             store.connection.execute("UPDATE backfill_runs SET finished_at = ? WHERE started_at = ?", [to_micros(now), to_micros(now)]).fetchall()
     return {"status": "complete" if finished else "partial", "label": LABEL, "start": start.isoformat(), "end": end.isoformat(),
-            "symbols": len(symbols), "chunks_total": len(chunks), "chunks_run": totals["chunks"], **{k: totals[k] for k in ("bars", "observations", "actions")}}
+            "symbols": len(symbols), "chunks_total": len(chunks), "chunks_run": totals["chunks"],
+            "skipped_symbols": ", ".join(sorted(set(skipped))[:50]) + (f" and {len(set(skipped)) - 50} more" if len(set(skipped)) > 50 else ""),
+            **{k: totals[k] for k in ("bars", "observations", "actions")}}
 
 
 def _write_completeness(store, master, start: date, end: date, n_symbols: int, now: datetime, source: str) -> None:

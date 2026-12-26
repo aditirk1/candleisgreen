@@ -297,10 +297,15 @@ def test_home_says_when_the_price_record_is_too_short_for_stock_decisions(tmp_pa
     api = TestClient(create_app(tmp_path, "http://127.0.0.1:9", env.cfg, clock=lambda: EXEC_NOW))
     texts = [a["text"] for a in api.get("/api/home").json()["needs_attention"]]
     assert not any("year of prices" in t for t in texts)                  # the test record reaches back far enough
-    monkeypatch.setattr(jobs, "history_start_needed", lambda *a: date(2025, 10, 16))
+    monkeypatch.setattr(jobs, "history_state", lambda *a: ("short", date(2025, 10, 16)))
     api = TestClient(create_app(tmp_path, "http://127.0.0.1:9", env.cfg, clock=lambda: EXEC_NOW))
     texts = [a["text"] for a in api.get("/api/home").json()["needs_attention"]]
     assert any("year of prices" in t and "2025-10-16" in t for t in texts)
+    # A busy database is not an answer: no claim either way until the record can be read (D-199).
+    monkeypatch.setattr(jobs, "history_state", lambda *a: ("busy", date(2025, 10, 16)))
+    api = TestClient(create_app(tmp_path, "http://127.0.0.1:9", env.cfg, clock=lambda: EXEC_NOW))
+    texts = [a["text"] for a in api.get("/api/home").json()["needs_attention"]]
+    assert not any("year of prices" in t for t in texts)
 
 
 def test_reasoning_names_unknown_tickers_and_explains_crypto_with_its_rule(tmp_path):

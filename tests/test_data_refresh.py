@@ -277,7 +277,7 @@ def test_a_short_price_record_is_filled_back_far_enough_for_decisions(tmp_path):
     scheduler._record(now, tmp_path, CFG, True)                          # forward record only: one session
     assert jobs.history_start_needed(tmp_path, now, CFG) == start         # still too short for the stock rule
     out = scheduler._history(now, tmp_path, CFG, True)
-    assert out["status"] == "complete" and out["start"] == start.isoformat()
+    assert out["status"] == "complete" and out["start"] == start.replace(day=1).isoformat()   # from the first of the month (D-199)
     assert jobs.history_start_needed(tmp_path, now, CFG) is None
     assert scheduler._history(now, tmp_path, CFG, True) == {"ran": False, "reason": "the price record is long enough"}
 

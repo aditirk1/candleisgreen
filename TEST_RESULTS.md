@@ -483,3 +483,7 @@ All Python tests passed (578 offline logic, 8 real recorded responses, 27 docume
 ## Crypto churn, negative holding and make status, 2026-12-14 (D-198)
 
 All Python tests passed (581 offline logic, 8 real recorded responses, 27 documented shapes, 14 live checks skipped). New: the crypto rule holds inside its 1% band, a sale that walks the book past the holding sells only the holding (fails without the fix), the forex band, and make status showing the next decision on the same afternoon and the decision job's last result after later empty checks.
+
+## Stock history that never finished, 2026-12-26 (D-199)
+
+All Python tests passed (585 offline logic, 8 real recorded responses, 27 documented shapes, 14 live checks skipped). New: a history run where Alpaca refuses every request naming one symbol completes and names that symbol (fails without the fix with HTTP Error 400), a server error still stops the run, a busy database is never reported as long enough by make status or Home, and a run interrupted on one day resumes on the next (fails without the fix). On the synthetic market a filled history gives a decision with 6 forecasts and 6 proposals.

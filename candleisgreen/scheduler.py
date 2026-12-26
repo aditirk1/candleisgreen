@@ -50,10 +50,14 @@ def _history(now, workdir, cfg, fake):
     from .data import backfill
 
     with _PRICE_LOCK:
-        start = jobs.history_start_needed(workdir, now, cfg)
-        if start is None:
+        state, start = jobs.history_state(workdir, now, cfg)
+        if state == "ok":
             return {"ran": False, "reason": "the price record is long enough"}
-        return backfill.run(jobs._data(cfg, fake, now), lambda: jobs._Db(Path(workdir), cfg), cfg, now, start=start,
+        if state == "busy":
+            return {"ran": False, "reason": "another job holds the price database. Tried again at the next check"}
+        # From the first of the month: the needed start moves a day each day, and saved chunks are keyed by their
+        # dates, so an exact start would make yesterday's interrupted run start over today (D-199).
+        return backfill.run(jobs._data(cfg, fake, now), lambda: jobs._Db(Path(workdir), cfg), cfg, now, start=start.replace(day=1),
                             last_collectable=jobs.last_collectable_session(now, cfg))
 
 
@@ -291,7 +295,8 @@ def run_slot(slot: str, now: datetime, workdir: Path, cfg: AppConfig, fake: bool
 def run_slot_jobs(jobs_: list, slot: str, now: datetime, workdir: Path, cfg: AppConfig, fake: bool,
                   report: Optional[WeekReport] = None) -> list[dict]:
     results = []
-    keep = ("decision_date", "session_date", "forecasts", "proposals", "made_up", "submitted", "blocked", "reason", "status", "error")
+    keep = ("decision_date", "session_date", "forecasts", "proposals", "made_up", "submitted", "blocked", "reason", "status", "error",
+            "start", "end", "chunks_run", "chunks_total", "skipped_symbols")
     for name, job in jobs_:
         try:
             out = job(now, workdir, cfg, fake)

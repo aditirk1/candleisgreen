@@ -108,3 +108,60 @@ def test_requests_are_paced_under_the_plan_limit(monkeypatch):
     for _ in range(4):
         t.get(cfg.data_base_url, "/v2/stocks/bars", {"symbols": "A"})
     assert time.monotonic() - start >= 0.3
+
+
+class Refuses(WithOtc):
+    """Alpaca answering HTTP 400 to any bars request that names DLST, as it does for a symbol it rejects."""
+    def __init__(self):
+        super().__init__()
+        self.refused = 0
+
+    def get(self, base, path, params):
+        import urllib.error
+        if path == BARS_PATH and "DLST" in params["symbols"].split(","):
+            self.refused += 1
+            raise urllib.error.HTTPError(base + path, 400, "invalid symbol: DLST", {}, None)
+        return super().get(base, path, params)
+
+
+def test_one_refused_symbol_is_skipped_and_the_history_still_completes(tmp_path):
+    """Before D-199 one refused request stopped the whole history run, and it stopped at the same place every
+    6 hours, so the record never grew long enough and every stock decision scored nothing."""
+    jobs.run("record", tmp_path, fake=True, now=datetime(2026, 11, 19, 22, tzinfo=UTC))
+    t = Refuses()
+    data = AlpacaData(t, CFG.sources.alpaca, CFG.sources.recorder.close_time_local)
+    out = backfill.run(data, db(tmp_path), SMALL, NOW, start=date(2025, 6, 2), last_collectable=date(2026, 11, 20))
+    assert out["status"] == "complete" and out["skipped_symbols"] == "DLST" and t.refused > 0
+    assert out["chunks_run"] == out["chunks_total"] and out["observations"] > 0
+    with open_db(tmp_path, SMALL) as (_, master):
+        assert master.completeness(date(2026, 3, 2))[0]["bars_received"] >= 5           # the other symbols are recorded
+
+
+def test_a_server_error_still_stops_the_run_so_it_resumes_later(tmp_path):
+    import urllib.error
+
+    import pytest
+
+    class Down(WithOtc):
+        def get(self, base, path, params):
+            if path == BARS_PATH:
+                raise urllib.error.HTTPError(base + path, 503, "unavailable", {}, None)
+            return super().get(base, path, params)
+    jobs.run("record", tmp_path, fake=True, now=datetime(2026, 11, 19, 22, tzinfo=UTC))
+    data = AlpacaData(Down(), CFG.sources.alpaca, CFG.sources.recorder.close_time_local)
+    with pytest.raises(urllib.error.HTTPError):
+        backfill.run(data, db(tmp_path), SMALL, NOW, start=date(2025, 6, 2), last_collectable=date(2026, 11, 20))
+
+
+def test_an_interrupted_history_run_resumes_on_a_later_day(tmp_path, monkeypatch):
+    """The needed start moves a day each day. The scheduler starts from the first of that month, so chunks saved
+    yesterday still count today (D-199)."""
+    from candleisgreen import scheduler
+    cfg = SMALL.model_copy(update={"execution": SMALL.execution.model_copy(update={"mode": "auto_simulation"})})
+    real = backfill.run
+    monkeypatch.setattr(backfill, "run", lambda *a, **k: real(*a, **{**k, "max_chunks": 1}))
+    first = scheduler._history(datetime(2026, 11, 20, 14, tzinfo=UTC), tmp_path, cfg, True)
+    assert first["status"] == "partial" and first["chunks_run"] == 1
+    monkeypatch.setattr(backfill, "run", real)
+    second = scheduler._history(datetime(2026, 11, 21, 14, tzinfo=UTC), tmp_path, cfg, True)
+    assert second["status"] == "complete" and second["chunks_run"] == second["chunks_total"] - 1

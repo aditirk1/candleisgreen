@@ -1,6 +1,6 @@
 # HANDOFF.md
 
-Last updated: 2026-12-14. All work is on `main`.
+Last updated: 2026-12-26. All work is on `main`.
 
 ## Options, crypto, forex and futures (branch `multi-asset-research`, based on `ux-redesign-intelligence`)
 
@@ -39,6 +39,17 @@ Aditi started `make live` after five days off and saw "Feed STALE" and "Price da
 The server secrets template in `deploy/install.sh` now lists the OANDA keys.
 
 Also on 2026-12-10, at Aditi's request: `execution.mode` is `auto_simulation` (D-186), so orders go to the internal simulators without approval, still through the risk service. Crypto stays on with smaller limits (D-187): 0.5% per coin target, at most 1% in one coin, 2% in all crypto, no trade above a 25 basis point spread.
+
+### make status on 2026-12-26, 11:57 New York
+
+| Seen | Cause | Fix (D-199) |
+| --- | --- | --- |
+| Decisions on Dec 15, 16 and 17 scored 0 stocks | The price history never finished, so no stock had a year of prices | The three fixes below |
+| On Dec 14 the history read "long enough", on Dec 26 "too short" | The check said "long enough" whenever another job held the database, which is most of the time while the history download writes. The missed decision check trusted the same answer | A busy database is reported as "not checked". The history job waits for the next check, and Home keeps its last answer |
+| History download never completed | One request that Alpaca refuses (HTTP 400, 404 or 422) stopped the whole run, at the same place every 6 hours | The refused batch is split until the one refused symbol is found. Only that symbol is skipped and named in the job's last result. Server and network errors still stop the run, which resumes later |
+| Download started over after the Mac was off | Saved chunks are keyed by their dates, and the needed start moved one day each day | The scheduler starts from the first of that month, so chunks saved earlier still count |
+
+Not verified on live Alpaca from here: there are no Alpaca keys in the build environment, and Aditi's data stays on her Mac. Her Mac was off from about Dec 18 to Dec 26, and the D-198 fixes reached it only on Dec 26.
 
 ### make status on 2026-12-14, 15:03 New York
 

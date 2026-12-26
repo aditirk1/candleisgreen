@@ -34,10 +34,12 @@ def report(workdir: Path, cfg: AppConfig, now: datetime) -> list[str]:
 
     out.append("")
     behind = jobs.prices_behind(workdir, now, cfg)
-    need = jobs.history_start_needed(workdir, now, cfg)
+    state, need = jobs.history_state(workdir, now, cfg)
     out.append("Prices: " + ("behind the latest session. They are collected within 15 minutes while make trade runs." if behind else "current."))
-    out.append("Price history: " + (f"too short for stock decisions. It must reach back to {need}. It is collected in the background while make trade runs."
-                                    if need else "long enough for stock decisions."))
+    out.append("Price history: " + {
+        "short": f"too short for stock decisions. It must reach back to {need}. It is collected in the background while make trade runs.",
+        "busy": "not checked, because a data job is writing to the price database right now. Run make status again in a few minutes.",
+        "ok": "long enough for stock decisions."}[state])
 
     journal = operations._journal(workdir, cfg)
     try:

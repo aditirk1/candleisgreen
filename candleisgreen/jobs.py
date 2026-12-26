@@ -105,23 +105,31 @@ def prices_behind(workdir: Path, now: datetime, cfg: AppConfig) -> bool:
     return not recorded or max(recorded) < last_collectable_session(now, cfg)
 
 
-def history_start_needed(workdir: Path, now: datetime, cfg: AppConfig) -> Optional[date]:
-    """The first date the price record should reach back to, when it does not yet (D-192). None when the
-    record is long enough or the database is busy. Never earlier than the free history start."""
+def history_state(workdir: Path, now: datetime, cfg: AppConfig) -> tuple[str, date]:
+    """Whether the price record reaches back far enough for stock decisions (D-192): "ok", "short", or
+    "busy" when a data job holds the database and nobody can tell (D-199). Also the date it must reach,
+    never earlier than the free history start."""
     want = max(last_collectable_session(now, cfg) - timedelta(days=cfg.sources.recorder.history_days),
                cfg.sources.alpaca.history_start)
     if not (Path(workdir) / "pit.duckdb").exists():
-        return want
+        return "short", want
     try:
         store = PointInTimeStore(Path(workdir) / "pit.duckdb", read_only=True, lock_wait_seconds=cfg.sources.recorder.website_db_wait_seconds)
     except Exception:  # noqa: BLE001
-        return None
+        return "busy", want
     try:
         recorded = InstrumentMaster.reader(store.connection).recorded_dates()
     finally:
         store.close()
     # Ten days of slack: the first session on record can fall after a weekend or holiday.
-    return want if not recorded or min(recorded) > want + timedelta(days=10) else None
+    return ("short" if not recorded or min(recorded) > want + timedelta(days=10) else "ok"), want
+
+
+def history_start_needed(workdir: Path, now: datetime, cfg: AppConfig) -> Optional[date]:
+    """The date the record must reach back to while it is short, else None. A busy database counts as short,
+    so nothing is taken as finished that was never checked (D-199)."""
+    state, want = history_state(workdir, now, cfg)
+    return None if state == "ok" else want
 
 
 def last_collectable_session(now: datetime, cfg: AppConfig) -> date:

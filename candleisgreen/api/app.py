@@ -480,9 +480,11 @@ def create_app(workdir: Path, risk_url: str, cfg: Optional[AppConfig] = None, cl
             attention.append({"severity": "critical", "text": "Price data is behind the latest session. Is make trade or make live running? Decisions would use old prices", "screen": "global"})
         from datetime import timedelta as _td
         if "at" not in history_cache or now - history_cache["at"] > _td(minutes=5):
-            from ..jobs import history_start_needed
-            history_cache.update(at=now, start=history_start_needed(workdir, now, cfg))
-        if history_cache["start"] is not None:
+            from ..jobs import history_state
+            state, want = history_state(workdir, now, cfg)
+            if state != "busy":                       # a busy database keeps the last answer (D-199)
+                history_cache.update(at=now, start=want if state == "short" else None)
+        if history_cache.get("start") is not None:
             attention.append({"severity": "info", "screen": "global",
                               "text": f"Stock decisions need about a year of prices for each stock, back to {history_cache['start']}. "
                                       "The record is shorter, so the earlier prices are being collected now. "
